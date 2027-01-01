@@ -49,9 +49,22 @@ function renderFolders(){
 }
 function bytes(n){if(n>=1024*1024*1024)return (n/(1024*1024*1024)).toFixed(2)+' GB';if(n>=1024*1024)return (n/(1024*1024)).toFixed(1)+' MB';return (n/1024).toFixed(1)+' KB';}
 async function requestJson(path,options={}){
-    const r=await fetch(path,{cache:'no-store',credentials:'same-origin',...options});
-    let result;try{result=await r.json();}catch(e){throw Error(r.status===401?'再ログインしてください':'サーバーから応答を取得できません ('+r.status+')');}
-    if(!r.ok)throw Error(result.error||('通信エラー '+r.status));return result;
+    const parent=options.signal, local=new AbortController();
+    const relay=()=>local.abort();
+    if(parent?.aborted)relay();else parent?.addEventListener('abort',relay,{once:true});
+    const timer=setTimeout(()=>local.abort(),180000);
+    try{
+        const r=await fetch(path,{cache:'no-store',credentials:'same-origin',...options,signal:local.signal});
+        let result;try{result=await r.json();}catch(e){
+            const err=Error(r.status===401?'再ログインしてください':'サーバーから応答を取得できません ('+r.status+')');err.status=r.status;err.retryable=r.ok||[408,429,500,502,503,504].includes(r.status);throw err;
+        }
+        if(!r.ok){const err=Error(result.error||('通信エラー '+r.status));err.status=r.status;err.retryable=[408,429,500,502,503,504].includes(r.status);throw err;}
+        if(!result||typeof result!=='object'){const err=Error('応答形式が不正です');err.retryable=true;throw err;}
+        return result;
+    }catch(e){
+        if(parent?.aborted)throw new DOMException('中断しました','AbortError');
+        if(e instanceof TypeError||e.name==='AbortError'){const err=Error('通信が中断されました');err.retryable=true;throw err;}throw e;
+    }finally{clearTimeout(timer);parent?.removeEventListener('abort',relay);}
 }
 function post(path,data,signal){return requestJson(path,{method:'POST',headers:{'Content-Type':'application/json','X-Nasca-Request':'1'},body:JSON.stringify(data),signal});}
 function renderPending(){
@@ -144,21 +157,64 @@ function progress(file,offset,startAt,t,index,total){
     const eta=sec>0?' ／ 残り約 '+Math.floor(sec/60)+'分 '+sec%60+'秒':'';
     $('transferStatus').textContent=(index+1)+'/'+total+' '+file.name+' ／ '+pc+'%（'+bytes(offset)+' / '+bytes(file.size)+'）'+eta;
 }
+function retryable(e){return e.retryable===true||e.status===409;}
+async function backoff(attempt){
+    cancelled();$('transferStatus').textContent='通信を再確認中（'+attempt+'/4）…';
+    await new Promise(r=>setTimeout(r,Math.min(4000,400*2**(attempt-1))));cancelled();
+}
 async function sendOne(file,folder,index,total){
     if(file.size<1||file.size>sendInfo.maxFile)throw Error(file.name+' は1GB以下のファイルにしてください。');
     const fingerprint=await fileHash(file,index,total);cancelled();
     const key=sessionKey(folder,file,fingerprint),pending=(sendInfo.pending||[]).find(p=>p.folder===folder&&p.name===file.name&&p.size===file.size&&p.fingerprint===fingerprint);
     const id=pending?pending.id:remembered(key)||newUploadId();remember(key,id);
-    let result=await post('/api/upload/begin',{id,folder,name:file.name,size:file.size,fingerprint},controller.signal);
+    const descriptor={id,folder,name:file.name,size:file.size,fingerprint};
+    const begin=()=>post('/api/upload/begin',descriptor,controller.signal);
+    function checked(r){
+        if(r.id!==id||!Number.isSafeInteger(r.offset)||r.offset<0||r.offset>file.size||typeof r.done!=='boolean'||(r.done&&r.offset!==file.size)){const e=Error('送信状態を確認できません');e.retryable=true;throw e;}return r;
+    }
+    let result;
+    for(let attempt=0;;attempt++){
+        cancelled();try{result=checked(await begin());break;}catch(e){if(!e.retryable||attempt>=4)throw e;await backoff(attempt+1);}
+    }
     let offset=result.offset;const startAt=offset,started=Date.now();progress(file,offset,startAt,started,index,total);
     while(!result.done&&offset<file.size){
-        cancelled();const end=Math.min(offset+sendInfo.chunk,file.size),part=file.slice(offset,end);
-        result=await requestJson('/api/upload/chunk',{method:'POST',headers:{'Content-Type':'application/octet-stream','X-Nasca-Request':'1','X-Nasca-Upload':id,'X-Nasca-Offset':String(offset)},body:part,signal:controller.signal});
-        if(!result.done&&result.offset!==end)throw Error('送信位置が一致しません。もう一度送信を選んでください。');
-        offset=result.offset;progress(file,offset,startAt,started,index,total);
+        cancelled();const end=Math.min(offset+sendInfo.chunk,file.size),part=file.slice(offset,end);let next=null,lastError;
+        for(let attempt=0;attempt<=4;attempt++){
+            cancelled();
+            try{
+                next=checked(await requestJson('/api/upload/chunk',{method:'POST',headers:{'Content-Type':'application/octet-stream','X-Nasca-Request':'1','X-Nasca-Upload':id,'X-Nasca-Offset':String(offset)},body:part,signal:controller.signal}));
+                if(next.offset!==end&&!next.done){const e=Error('送信位置が一致しません');e.retryable=true;throw e;}break;
+            }catch(e){
+                next=null;lastError=e;if(!retryable(e))throw e;
+                // Never blindly append again: recover the server's durable position first.
+                for(let check=1;check<=4;check++){
+                    await backoff(check);
+                    try{
+                        const state=checked(await begin());
+                        if(state.done||state.offset===end){next=state;break;}
+                        if(state.offset!==offset)throw Error('保存位置が予期しない値です。送信を中断しました。');
+                        break;
+                    }catch(statusError){
+                        if(!statusError.retryable||check===4)throw statusError;
+                    }
+                }
+                if(next)break;
+            }
+        }
+        if(!next)throw lastError||Error('通信を再開できませんでした');
+        result=next;offset=result.offset;progress(file,offset,startAt,started,index,total);
     }
     cancelled();$('transferStatus').textContent='保存データを検証中：'+file.name;
-    if(!result.done)result=await post('/api/upload/finish',{id},controller.signal);
+    if(!result.done){
+        for(let attempt=0;;attempt++){
+            try{result=checked(await post('/api/upload/finish',{id},controller.signal));break;}
+            catch(e){
+                if(!e.retryable||attempt>=4)throw e;
+                await backoff(attempt+1);result=checked(await begin());if(result.done)break;
+                if(result.offset!==file.size)throw Error('保存位置が一致しません。');
+            }
+        }
+    }
     if(!result.done)throw Error('保存完了を確認できません。再試行してください。');
     remember(key,null);
 }
@@ -174,3 +230,31 @@ $('startSend').onclick=async()=>{
     finally{sending=false;controller=null;$('pauseSend').disabled=true;$('sendFolder').disabled=false;$('sendFiles').disabled=false;await loadSendInfo();}
 };
 $('pauseSend').onclick=()=>{stopSending=true;if(controller)controller.abort();$('pauseSend').disabled=true;};
+
+/* Pull to refresh only at the top of the browsing page. No interference with viewer gestures. */
+const pullIndicator=document.createElement('div');
+pullIndicator.id='pullRefresh';pullIndicator.setAttribute('role','status');pullIndicator.hidden=true;
+viewPage.prepend(pullIndicator);
+let pullStart=null,pullDistance=0,pullBusy=false;
+function resetPull(){pullStart=null;pullDistance=0;if(!pullBusy){pullIndicator.hidden=true;pullIndicator.style.height='0px';}}
+async function refreshViewer(){
+    if(pullBusy||viewPage.hidden||!viewer.hidden)return;
+    pullBusy=true;pullIndicator.hidden=false;pullIndicator.style.height='42px';pullIndicator.textContent='更新中…';
+    try{await load(true);}finally{pullBusy=false;resetPull();}
+}
+viewPage.addEventListener('touchstart',e=>{
+    resetPull();
+    if(pullBusy||!viewer.hidden||viewPage.hidden||window.scrollY>1||e.touches.length!==1||e.target.closest('button,select,input,a'))return;
+    pullStart={x:e.touches[0].clientX,y:e.touches[0].clientY};
+},{passive:true});
+viewPage.addEventListener('touchmove',e=>{
+    if(!pullStart||e.touches.length!==1){resetPull();return;}
+    const dy=e.touches[0].clientY-pullStart.y,dx=e.touches[0].clientX-pullStart.x;
+    if(dy<0||Math.abs(dx)>Math.max(16,dy)||window.scrollY>1){resetPull();return;}
+    if(dy<12)return;
+    if(e.cancelable)e.preventDefault();
+    pullDistance=dy;pullIndicator.hidden=false;pullIndicator.style.height=Math.min(60,dy*.5)+'px';
+    pullIndicator.textContent=dy>=82?'指を離して更新':'↓ 引っ張って更新';
+},{passive:false});
+viewPage.addEventListener('touchend',()=>{const trigger=pullDistance>=82;resetPull();if(trigger)refreshViewer();},{passive:true});
+viewPage.addEventListener('touchcancel',resetPull,{passive:true});
