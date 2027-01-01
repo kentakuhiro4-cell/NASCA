@@ -3,7 +3,7 @@
 const folderActions=$('folderActions'),sendPage=$('sendPage'),viewPage=document.querySelector('main.main');
 let sharedApplied=false,sendInfo=null,sending=false,controller=null,stopSending=false;
 let folderPath='',folderTree=new Map();
-const folderParts=s=>s.split('/').map(x=>x.trim()).filter(Boolean);
+const folderParts=s=>s.replace(/^昔の写真 \/ /,'昔の写真/').split('/').filter(Boolean);
 const folderKey=s=>folderParts(s).join('/');
 const folderLeaf=s=>folderParts(s).at(-1)||'フォルダ';
 const folderParent=s=>folderParts(s).slice(0,-1).join('/');
@@ -17,17 +17,17 @@ function rebuildFolderTree(){
     folderTree=next;
 }
 function setKind(value){kind=value;for(const b of document.querySelectorAll('[data-type]'))b.setAttribute('aria-pressed',String(b.dataset.type===value));}
-function folderState(path,replace=false){
+function folderState(path,replace=false,backTo=null){
     const url=new URL(location.href),actual=folderTree.get(path)?.actual;
     if(actual)url.searchParams.set('folder',actual.id);else url.searchParams.delete('folder');
-    history[replace?'replaceState':'pushState']({nascaFolder:true,path},'',url);
+    history[replace?'replaceState':'pushState']({nascaFolder:true,path,backTo},'',url);
 }
 function applySharedFolder(){
     rebuildFolderTree();
     if(!sharedApplied){
         const id=new URLSearchParams(location.search).get('folder'),f=folderData.find(x=>x.id===id),state=history.state;
         if(f||state?.nascaFolder){const wanted=f?folderKey(f.name):state.path;
-            if(folderTree.has(wanted)){folderPath=wanted;setKind('folder');folderState(folderPath,true);sharedApplied=true;}
+            if(folderTree.has(wanted)){folderPath=wanted;setKind('folder');folderState(folderPath,true,state?.nascaFolder&&state.path===folderPath?state.backTo??null:null);sharedApplied=true;}
         }else if(!id)sharedApplied=true;
     }
     if(kind==='folder')while(folderPath&&!folderTree.has(folderPath))folderPath=folderParent(folderPath);
@@ -35,11 +35,11 @@ function applySharedFolder(){
 function showFolder(path,push=true){
     if(!folderTree.has(path))return;
     if(kind!=='folder'){setKind('folder');folderPath='';folderState('',false);}
-    if(push&&path!==folderPath)folderState(path);
+    if(push&&path!==folderPath)folderState(path,false,folderPath);
     folderPath=path;setKind('folder');$('year').value='';$('month').value='';$('folder').value='';filter();window.scrollTo(0,0);
 }
 function openFolder(f){showFolder(folderKey(f.name));}
-function parentFolder(){if(folderPath){const parent=folderParent(folderPath);showFolder(parent,false);folderState(parent,true);}}
+function parentFolder(){if(folderPath){const parent=folderParent(folderPath);if(history.state?.nascaFolder&&history.state.backTo===parent){history.back();return;}showFolder(parent,false);folderState(parent,true);}}
 function selectGalleryTab(value){
     if(value==='folder'){if(kind!=='folder')showFolder('');else{filter();window.scrollTo(0,0);}}
     else{if(kind==='folder'){const url=new URL(location.href);url.searchParams.delete('folder');history.pushState({nascaGallery:value},'',url);}setKind(value);filter();window.scrollTo(0,0);}

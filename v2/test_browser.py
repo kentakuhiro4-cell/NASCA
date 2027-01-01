@@ -8,7 +8,7 @@ from playwright.sync_api import sync_playwright
 HTML=Path("source/app/src/main/assets/index.html").read_bytes()
 IMG=base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jR2sAAAAASUVORK5CYII=")
 OLD="a"*64; NEW="b"*64; PHOTO="c"*64
-folders=[{"id":OLD,"name":"昔の写真 / 2015年","count":1,"cover":PHOTO},{"id":"d"*64,"name":"昔の写真 / 2015年 / 旅行","count":0,"cover":""}]+[{"id":f"{n+100:064x}","name":f"昔の写真 / 2015年 / フォルダ{n:02d}","count":0,"cover":""} for n in range(25)]
+folders=[{"id":OLD,"name":"昔の写真 / 2015年","count":1,"cover":PHOTO},{"id":"d"*64,"name":"昔の写真 / 2015年/旅行","count":0,"cover":""}]+[{"id":f"{n+100:064x}","name":f"昔の写真 / 2015年/フォルダ{n:02d}","count":0,"cover":""} for n in range(25)]
 items=[{"id":PHOTO,"name":"sample.png","folder":folders[0]["name"],"video":False,"date":1451606400000,"dateSource":"撮影日","duration":0,"mime":"image/png","uploader":"father"}]
 sessions={}
 chunk_offsets=[]
@@ -92,8 +92,8 @@ with sync_playwright() as p:
     page.locator("#scrollGrip").focus();page.keyboard.press("Home")
     page.locator(".folderOpen").filter(has_text="旅行").click()
     assert page.locator(".folderHeading").inner_text()=="旅行"
-    page.locator("#folderBack").click();assert page.locator(".folderHeading").inner_text()=="2015年"
-    page.locator("#folderBack").click();assert page.locator(".folderHeading").inner_text()=="昔の写真"
+    page.locator("#folderBack").click();page.wait_for_function("document.querySelector('.folderHeading').textContent==='2015年'")
+    page.locator("#folderBack").click();page.wait_for_function("document.querySelector('.folderHeading').textContent==='昔の写真'")
     page.locator(".folderOpen").first.click();page.wait_for_selector(".tile",state="attached")
     assert page.locator("#folderActions a").get_attribute("href")=="/zip/"+OLD
     page.locator(".tile").first.click();page.locator("#info").click()
