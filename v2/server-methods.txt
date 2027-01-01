@@ -9,8 +9,8 @@
      if(!"1".equals(h.get("x-nasca-request"))||!("http://"+h.get("host")).equals(h.get("origin"))||(h.containsKey("sec-fetch-site")&&!"same-origin".equals(h.get("sec-fetch-site")))){
          json(out,403,new JSONObject().put("error","同じNASCA画面から操作してください"),false);return;
      }
+     JSONObject result;
      try{
-         JSONObject result;
          if(path.equals("/api/upload/chunk")){
              long offset;try{offset=Long.parseLong(h.getOrDefault("x-nasca-offset","-1"));}catch(Exception e){throw new NascaTransfer.Failure(400,"送信位置が不正です");}
              result=transfer.chunk(h.getOrDefault("x-nasca-upload",""),user,offset,body(in,h,NascaTransfer.MAX_CHUNK));
@@ -24,10 +24,10 @@
                  default:throw new NascaTransfer.Failure(404,"操作がありません");
              }
          }
-         json(out,200,result,false);
-     }catch(NascaTransfer.Failure e){json(out,e.code,new JSONObject().put("error",e.getMessage()),false);}
+     }catch(NascaTransfer.Failure e){json(out,e.code,new JSONObject().put("error",e.getMessage()),false);return;}
      catch(EOFException e){throw e;}
-     catch(Exception e){json(out,503,new JSONObject().put("error","保存処理に失敗しました。端末・受信先を確認して再試行してください"),false);}
+     catch(Exception e){android.util.Log.w("NASCA","Upload operation failed",e);json(out,503,new JSONObject().put("error","保存処理に失敗しました。端末・受信先を確認して再試行してください"),false);return;}
+     json(out,200,result,false);
  }
  private JSONArray folderList(List<Media> snapshot)throws JSONException{
      Map<String,Integer> counts=new HashMap<>();Map<String,String> cover=new HashMap<>();
@@ -103,11 +103,12 @@
          String user=security.auth(s.getInetAddress().getHostAddress(),h.get("authorization"));
          if(user==null){reply(out,401,"text/plain; charset=utf-8","ログインしてください".getBytes(StandardCharsets.UTF_8),head,"WWW-Authenticate: Basic realm=\"NASCA v2\"\r\n");return;}
          String path=a[1].split("\\?",2)[0];
-         if(post){writeRequest(path,user,in,out,h);return;}
+         if(post){writeRequest(path,user,in,out,h);out.flush();s.shutdownOutput();return;}
          if(h.containsKey("content-length")&&!h.get("content-length").equals("0"))return;
          if(path.equals("/")||path.equals("/index.html")){reply(out,200,"text/html; charset=utf-8",html,head,null);return;}
          if(path.equals("/api/status")||path.equals("/api/list")){
-             if(scanNeeded&&!indexing&&!NascaSecurity.hot(this))scan();
+             if(path.equals("/api/list")&&a[1].equals("/api/list?refresh=1")&&!indexing&&!NascaSecurity.hot(this))requestScan();
+             else if(scanNeeded&&!indexing&&!NascaSecurity.hot(this))scan();
              List<Media> snapshot=items;JSONObject o=new JSONObject().put("indexing",indexing).put("errors",errors).put("state",displayState()).put("hot",NascaSecurity.hot(this));
              if(path.equals("/api/list")){JSONArray arr=new JSONArray();for(Media m:snapshot)arr.put(m.json());o.put("items",arr).put("folders",folderList(snapshot));}
              else o.put("count",snapshot.size());
@@ -133,5 +134,5 @@
              case "media":case "download":original(out,m,h.get("range"),head,parts[1].equals("download"));break;
              default:reply(out,404,"text/plain",new byte[0],head,null);
          }
-     }catch(Exception ignored){}finally{release(work);active.decrementAndGet();lastUse=System.currentTimeMillis();sockets.remove(socket);}
+     }catch(Exception e){android.util.Log.d("NASCA","HTTP connection ended: "+e.getClass().getSimpleName());}finally{release(work);active.decrementAndGet();lastUse=System.currentTimeMillis();sockets.remove(socket);}
  }
