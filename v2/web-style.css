@@ -1,0 +1,31 @@
+
+/* NASCA 0.2: compact, flat media navigation. */
+:root{--paper:#fafbf9;--ink:#182524;--green:#17685c;--line:#e2e8e5;--muted:#657370}
+[hidden]{display:none!important}
+body{padding-bottom:calc(60px + env(safe-area-inset-bottom));background:var(--paper)}
+header{background:var(--paper);color:var(--ink);padding:env(safe-area-inset-top) max(16px,calc((100vw - 1080px)/2)) 0;border-bottom:1px solid var(--line)}
+header h1{height:45px;display:flex;align-items:center;font-size:21px;letter-spacing:.08em;margin:0;font-weight:750}
+.main{padding:12px 12px 30px}
+.tabs{gap:0;border-bottom:1px solid var(--line);justify-content:stretch}
+.tabs button{min-width:0;max-width:none;border:0;border-radius:0;background:transparent;color:var(--muted);min-height:43px;padding:7px 5px;font-size:14px}
+.tabs button[aria-pressed=true]{color:var(--green);background:transparent;border-bottom:2px solid var(--green)}
+.filters{gap:7px}.filters select,.filters #density{border-radius:5px;font-size:13px;min-height:38px;padding:7px 9px}
+.status{margin:11px 0}.month{margin:19px 2px 8px;font-size:18px}.grid{gap:3px}.tile{border-radius:3px}
+.appNav{position:fixed;bottom:0;left:0;right:0;z-index:5;display:flex;justify-content:center;background:rgba(250,251,249,.98);border-top:1px solid var(--line);padding:3px env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+.appNav button{flex:1;max-width:240px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;border:0;background:none;border-radius:0;font-size:11px;color:var(--muted);min-height:53px}
+.appNav button[aria-current=page]{color:var(--green);font-weight:700}
+.folderRow{display:flex;align-items:center;gap:9px;border-bottom:1px solid var(--line);padding:9px 0}
+.folderOpen{border:0;background:transparent;flex:1;min-width:0;display:flex;align-items:center;gap:12px;text-align:left;padding:4px;color:var(--ink)}
+.folderCover{width:48px;height:48px;object-fit:cover;border-radius:4px;flex-shrink:0;background:#e4ede8;display:grid;place-items:center;color:var(--green);font-size:24px}
+.folderText{min-width:0;display:flex;flex-direction:column;gap:4px}.folderText strong{font-size:14px;overflow-wrap:anywhere}.folderText small{font-size:12px;color:var(--muted)}
+.folderRow .folderShare{flex:0 0 auto;border:0;background:none;color:var(--green);font-size:13px;padding:4px;min-height:44px}
+#folderActions{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 12px;align-items:center}#folderActions strong{flex:1 0 100%;font-size:14px;overflow-wrap:anywhere}
+#folderActions button,#folderActions a{font-size:13px;color:var(--green);background:white;border:1px solid var(--line);border-radius:5px;min-height:38px;padding:9px 12px;text-decoration:none}
+.sendPage{max-width:740px}.sendIntro h2{font-size:23px;margin:8px 0}.sendIntro p{font-size:14px;line-height:1.6;margin:6px 0}
+.sendField{padding:15px 0;border-bottom:1px solid var(--line);display:flex;flex-direction:column;gap:9px}.sendField label{font-weight:650;font-size:15px}
+.inline{display:flex;gap:8px}.inline select{flex:1;min-width:0}.inline button{flex-shrink:0}.sendPage button,.sendPage select{border-radius:5px}
+.sendPage input[type=file]{max-width:100%;font:inherit;padding:8px 0}.muted{font-size:12px;color:var(--muted);line-height:1.5;margin:2px 0}
+.sendRows,.pendingSection{margin:12px 0}.sendRow{display:flex;align-items:center;gap:8px;border-bottom:1px solid var(--line);padding:10px 0;font-size:14px}.sendRow span{flex:1;min-width:0;overflow-wrap:anywhere}.sendRow small{color:var(--muted);white-space:nowrap}
+.sendControls{display:flex;gap:8px}.sendControls button{flex:1}.primary{background:var(--green);color:white;border:0;font-weight:650}.sendPage button:disabled{opacity:.45;cursor:default}
+#transferBox{margin:16px 0}progress{width:100%;accent-color:var(--green);height:10px}#transferStatus,.sendMessage{font-size:14px;line-height:1.6;overflow-wrap:anywhere}.pendingSection h3{font-size:16px;margin:24px 0 6px}
+@media(min-width:700px){.main{padding:14px 24px 30px}.tabs{flex:1 0 100%}.tabs button{min-width:0}.filters>select,.filters>#density{flex:1 1 130px}}
