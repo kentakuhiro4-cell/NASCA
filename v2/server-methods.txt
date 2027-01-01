@@ -107,7 +107,7 @@
          if(h.containsKey("content-length")&&!h.get("content-length").equals("0"))return;
          if(path.equals("/")||path.equals("/index.html")){reply(out,200,"text/html; charset=utf-8",html,head,null);return;}
          if(path.equals("/api/status")||path.equals("/api/list")){
-             if(path.equals("/api/list")&&a[1].equals("/api/list?refresh=1")&&!indexing&&!NascaSecurity.hot(this))requestScan();
+             if(path.equals("/api/list")&&a[1].equals("/api/list?refresh=1")&&"1".equals(h.get("x-nasca-request"))&&(!h.containsKey("sec-fetch-site")||"same-origin".equals(h.get("sec-fetch-site")))&&!indexing&&!NascaSecurity.hot(this))requestScan();
              else if(scanNeeded&&!indexing&&!NascaSecurity.hot(this))scan();
              List<Media> snapshot=items;JSONObject o=new JSONObject().put("indexing",indexing).put("errors",errors).put("state",displayState()).put("hot",NascaSecurity.hot(this));
              if(path.equals("/api/list")){JSONArray arr=new JSONArray();for(Media m:snapshot)arr.put(m.json());o.put("items",arr).put("folders",folderList(snapshot));}
