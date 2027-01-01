@@ -1,0 +1,176 @@
+
+/* Folder browsing and transfers. No external scripts, storage or analytics. */
+const folderActions=$('folderActions'),sendPage=$('sendPage'),viewPage=document.querySelector('main.main');
+let sharedApplied=false,sendInfo=null,sending=false,controller=null,stopSending=false;
+function setKind(value){kind=value;for(const b of document.querySelectorAll('[data-type]'))b.setAttribute('aria-pressed',String(b.dataset.type===value));}
+function applySharedFolder(){
+    if(sharedApplied)return;
+    const id=new URLSearchParams(location.search).get('folder');
+    if(!id){sharedApplied=true;return;}
+    const f=folderData.find(x=>x.id===id);if(!f)return;
+    setKind('all');$('year').value='';$('month').value='';$('folder').value=f.name;sharedApplied=true;
+}
+function openFolder(f){
+    setKind('all');$('year').value='';$('month').value='';$('folder').value=f.name;filter();window.scrollTo(0,0);
+}
+function shareFolder(f){
+    const url=new URL('/',location.href);url.searchParams.set('folder',f.id);
+    // Clipboard APIs can be unavailable over HTTP inside the encrypted VPN.
+    if(navigator.share){navigator.share({title:'NASCA フォルダ',url:url.href}).catch(e=>{if(e.name!=='AbortError')prompt('家族へ送るリンク',url.href)});return;}
+    if(navigator.clipboard){navigator.clipboard.writeText(url.href).then(()=>alert('リンクをコピーしました')).catch(()=>prompt('家族へ送るリンク',url.href));return;}
+    prompt('家族へ送るリンク（Tailscale接続とログインが必要）',url.href);
+}
+function renderFolderActions(){
+    folderActions.replaceChildren();
+    const f=folderData.find(x=>x.name===$('folder').value);
+    folderActions.hidden=!f;if(!f)return;
+    const title=document.createElement('strong');title.textContent=f.name;
+    const share=document.createElement('button');share.type='button';share.textContent='共有リンク';share.onclick=()=>shareFolder(f);
+    const zip=document.createElement('a');zip.textContent='一括保存（ZIP）';zip.href='/zip/'+f.id;zip.download='NASCA.zip';zip.onclick=e=>{if(!confirm('選択フォルダ内の写真・動画と子フォルダをZIPで保存します。続けますか？'))e.preventDefault();};
+    const back=document.createElement('button');back.type='button';back.textContent='フォルダ一覧';back.onclick=()=>{setKind('folder');filter();};
+    folderActions.append(title,back,share,zip);
+}
+function renderFolders(){
+    if(thumbObserver)thumbObserver.disconnect();if(moreObserver)moreObserver.disconnect();
+    gallery.replaceChildren();folderActions.replaceChildren();folderActions.hidden=true;$('more').hidden=true;
+    $('status').textContent=folderData.length+' フォルダ';
+    if(!folderData.length){const p=document.createElement('p');p.className='empty';p.textContent='共有フォルダを読み込んでいます。';gallery.append(p);return;}
+    for(const f of folderData){
+        const row=document.createElement('div');row.className='folderRow';
+        const open=document.createElement('button');open.className='folderOpen';open.type='button';open.onclick=()=>openFolder(f);
+        let icon;if(f.cover){icon=document.createElement('img');icon.src='/thumb/'+f.cover;icon.alt='';icon.loading='lazy';}else{icon=document.createElement('span');icon.textContent='▤';}
+        icon.className='folderCover';
+        const label=document.createElement('span');label.className='folderText';
+        const name=document.createElement('strong');name.textContent=f.name;
+        const count=document.createElement('small');count.textContent='直下 '+f.count+'件';
+        label.append(name,count);open.append(icon,label);
+        const share=document.createElement('button');share.type='button';share.className='folderShare';share.textContent='共有';share.onclick=()=>shareFolder(f);row.append(open,share);gallery.append(row);
+    }
+}
+function bytes(n){if(n>=1024*1024*1024)return (n/(1024*1024*1024)).toFixed(2)+' GB';if(n>=1024*1024)return (n/(1024*1024)).toFixed(1)+' MB';return (n/1024).toFixed(1)+' KB';}
+async function requestJson(path,options={}){
+    const r=await fetch(path,{cache:'no-store',credentials:'same-origin',...options});
+    let result;try{result=await r.json();}catch(e){throw Error(r.status===401?'再ログインしてください':'サーバーから応答を取得できません ('+r.status+')');}
+    if(!r.ok)throw Error(result.error||('通信エラー '+r.status));return result;
+}
+function post(path,data,signal){return requestJson(path,{method:'POST',headers:{'Content-Type':'application/json','X-Nasca-Request':'1'},body:JSON.stringify(data),signal});}
+function renderPending(){
+    $('pendingRows').replaceChildren();
+    if(!sendInfo||!sendInfo.pending||!sendInfo.pending.length){const p=document.createElement('p');p.className='muted';p.textContent='未完了の送信はありません。';$('pendingRows').append(p);return;}
+    for(const item of sendInfo.pending){
+        const row=document.createElement('div');row.className='sendRow';const name=document.createElement('span');name.textContent=item.name+'（'+bytes(item.offset)+' / '+bytes(item.size)+'）';
+        const discard=document.createElement('button');discard.type='button';discard.textContent='破棄';discard.disabled=sending;discard.onclick=async()=>{
+            if(!confirm('この未完了の送信データだけを破棄します。元の写真は削除しません。'))return;
+            try{await post('/api/upload/discard',{id:item.id});await loadSendInfo();}catch(e){$('sendMessage').textContent=e.message;}
+        };
+        row.append(name,discard);$('pendingRows').append(row);
+    }
+}
+async function loadSendInfo(){
+    try{
+        sendInfo=await requestJson('/api/write/info');$('sendUser').textContent='送信者：'+sendInfo.user;
+        const previous=$('sendFolder').value;options($('sendFolder'),sendInfo.folders.map(x=>x.id),'選択してください',id=>sendInfo.folders.find(x=>x.id===id).name);
+        if([...$('sendFolder').options].some(o=>o.value===previous))$('sendFolder').value=previous;
+        $('startSend').disabled=sending||!sendInfo.enabled;$('makeFolder').disabled=sending||!sendInfo.enabled;
+        if(!sendInfo.enabled)$('sendMessage').textContent='古いスマホの「フォルダ」タブでNASCAの受信先を設定してください。';
+        renderPending();
+    }catch(e){$('startSend').disabled=true;$('makeFolder').disabled=true;$('sendMessage').textContent=e.message;}
+}
+function navigate(send){
+    if(sending&&!send){alert('送信中はこの画面を開いておいてください。中断してから移動できます。');return;}
+    viewPage.hidden=send;sendPage.hidden=!send;
+    if(send){$('navSend').setAttribute('aria-current','page');$('navView').removeAttribute('aria-current');loadSendInfo();}
+    else{$('navView').setAttribute('aria-current','page');$('navSend').removeAttribute('aria-current');load();}
+    window.scrollTo(0,0);
+}
+$('navView').onclick=()=>navigate(false);$('navSend').onclick=()=>navigate(true);
+$('makeFolder').onclick=async()=>{
+    const name=prompt('新しいフォルダ名（例：家族旅行）');if(!name)return;
+    try{const folder=await post('/api/folder/create',{name:name.trim()});await loadSendInfo();$('sendFolder').value=folder.id;$('sendMessage').textContent='フォルダを作成しました。';}catch(e){$('sendMessage').textContent=e.message;}
+};
+$('sendFiles').onchange=()=>{
+    $('selectedFiles').replaceChildren();
+    for(const f of $('sendFiles').files){const row=document.createElement('div');row.className='sendRow';const name=document.createElement('span');name.textContent=f.name;const size=document.createElement('small');size.textContent=bytes(f.size);row.append(name,size);$('selectedFiles').append(row);}
+};
+// Incremental SHA-256, using the standard FIPS 180-4 constants.
+// Native WebCrypto is not required because the browser is on a private HTTP-over-VPN origin.
+class NascaSha256 {
+    constructor(){this.h=new Uint32Array([0x6a09e667,0xbb67ae85,0x3c6ef372,0xa54ff53a,0x510e527f,0x9b05688c,0x1f83d9ab,0x5be0cd19]);this.buf=new Uint8Array(64);this.w=new Uint32Array(64);this.n=0;this.used=0;}
+    update(bytes){
+        this.n+=bytes.length;let i=0;
+        if(this.used){const n=Math.min(64-this.used,bytes.length);this.buf.set(bytes.subarray(0,n),this.used);this.used+=n;i=n;if(this.used===64){this.block(this.buf,0);this.used=0;}}
+        while(i+64<=bytes.length){this.block(bytes,i);i+=64;}
+        if(i<bytes.length){this.buf.set(bytes.subarray(i),0);this.used=bytes.length-i;}
+    }
+    block(b,p){
+        const w=this.w,h=this.h,k=NascaSha256.k;
+        for(let i=0;i<16;i++,p+=4)w[i]=((b[p]<<24)|(b[p+1]<<16)|(b[p+2]<<8)|b[p+3])>>>0;
+        const rot=(x,n)=>(x>>>n)|(x<<(32-n));
+        for(let i=16;i<64;i++){const x=w[i-15],y=w[i-2];w[i]=(w[i-16]+(rot(x,7)^rot(x,18)^(x>>>3))+w[i-7]+(rot(y,17)^rot(y,19)^(y>>>10)))>>>0;}
+        let a=h[0],c=h[2],b1=h[1],d=h[3],e=h[4],f=h[5],g=h[6],hh=h[7];
+        for(let i=0;i<64;i++){
+            const t1=(hh+(rot(e,6)^rot(e,11)^rot(e,25))+((e&f)^((~e)&g))+k[i]+w[i])>>>0;
+            const t2=((rot(a,2)^rot(a,13)^rot(a,22))+((a&b1)^(a&c)^(b1&c)))>>>0;
+            hh=g;g=f;f=e;e=(d+t1)>>>0;d=c;c=b1;b1=a;a=(t1+t2)>>>0;
+        }
+        h[0]=(h[0]+a)>>>0;h[1]=(h[1]+b1)>>>0;h[2]=(h[2]+c)>>>0;h[3]=(h[3]+d)>>>0;h[4]=(h[4]+e)>>>0;h[5]=(h[5]+f)>>>0;h[6]=(h[6]+g)>>>0;h[7]=(h[7]+hh)>>>0;
+    }
+    hex(){
+        const n=this.n,bits=n*8,pad=new Uint8Array(this.used<56?64:128);pad.set(this.buf.subarray(0,this.used));pad[this.used]=128;
+        const view=new DataView(pad.buffer);view.setUint32(pad.length-8,Math.floor(bits/0x100000000));view.setUint32(pad.length-4,bits>>>0);
+        for(let p=0;p<pad.length;p+=64)this.block(pad,p);
+        return Array.from(this.h,x=>x.toString(16).padStart(8,'0')).join('');
+    }
+}
+NascaSha256.k=new Uint32Array([0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2]);
+function cancelled(){if(stopSending)throw new DOMException('中断しました','AbortError');}
+async function fileHash(f,index,count){
+    const hash=new NascaSha256(),unit=4*1024*1024;
+    for(let n=0;n<f.size;n+=unit){
+        cancelled();const data=new Uint8Array(await f.slice(n,Math.min(n+unit,f.size)).arrayBuffer());cancelled();hash.update(data);
+        $('transferProgress').value=Math.min(100,(n+data.length)*100/f.size);
+        $('transferStatus').textContent=(index+1)+'/'+count+' ファイル確認中：'+f.name+'  '+Math.floor((n+data.length)*100/f.size)+'%';
+        await new Promise(r=>setTimeout(r,0));
+    }
+    return hash.hex();
+}
+function newUploadId(){const b=new Uint8Array(16);crypto.getRandomValues(b);return Array.from(b,x=>x.toString(16).padStart(2,'0')).join('');}
+function sessionKey(folder,file,fp){return 'nasca:upload:'+sendInfo.user+':'+folder+':'+fp+':'+file.name;}
+function remembered(key){try{return localStorage.getItem(key);}catch(e){return null;}}
+function remember(key,value){try{if(value)localStorage.setItem(key,value);else localStorage.removeItem(key);}catch(e){}}
+function progress(file,offset,startAt,t,index,total){
+    const pc=Math.floor(offset*100/file.size);$('transferProgress').value=pc;
+    const speed=(offset-startAt)/Math.max(.1,(Date.now()-t)/1000),sec=speed>0?Math.ceil((file.size-offset)/speed):0;
+    const eta=sec>0?' ／ 残り約 '+Math.floor(sec/60)+'分 '+sec%60+'秒':'';
+    $('transferStatus').textContent=(index+1)+'/'+total+' '+file.name+' ／ '+pc+'%（'+bytes(offset)+' / '+bytes(file.size)+'）'+eta;
+}
+async function sendOne(file,folder,index,total){
+    if(file.size<1||file.size>sendInfo.maxFile)throw Error(file.name+' は1GB以下のファイルにしてください。');
+    const fingerprint=await fileHash(file,index,total);cancelled();
+    const key=sessionKey(folder,file,fingerprint),pending=(sendInfo.pending||[]).find(p=>p.folder===folder&&p.name===file.name&&p.size===file.size&&p.fingerprint===fingerprint);
+    const id=pending?pending.id:remembered(key)||newUploadId();remember(key,id);
+    let result=await post('/api/upload/begin',{id,folder,name:file.name,size:file.size,fingerprint},controller.signal);
+    let offset=result.offset;const startAt=offset,started=Date.now();progress(file,offset,startAt,started,index,total);
+    while(!result.done&&offset<file.size){
+        cancelled();const end=Math.min(offset+sendInfo.chunk,file.size),part=file.slice(offset,end);
+        result=await requestJson('/api/upload/chunk',{method:'POST',headers:{'Content-Type':'application/octet-stream','X-Nasca-Request':'1','X-Nasca-Upload':id,'X-Nasca-Offset':String(offset)},body:part,signal:controller.signal});
+        if(!result.done&&result.offset!==end)throw Error('送信位置が一致しません。もう一度送信を選んでください。');
+        offset=result.offset;progress(file,offset,startAt,started,index,total);
+    }
+    cancelled();$('transferStatus').textContent='保存データを検証中：'+file.name;
+    if(!result.done)result=await post('/api/upload/finish',{id},controller.signal);
+    if(!result.done)throw Error('保存完了を確認できません。再試行してください。');
+    remember(key,null);
+}
+$('startSend').onclick=async()=>{
+    if(sending||!sendInfo||!sendInfo.enabled)return;
+    const folder=$('sendFolder').value,files=Array.from($('sendFiles').files);
+    if(!folder||!files.length){$('sendMessage').textContent='保存先と写真・動画を選択してください。';return;}
+    sending=true;stopSending=false;controller=new AbortController();$('transferBox').hidden=false;
+    $('sendMessage').textContent='送信が終わるまで画面を開いておいてください。';$('startSend').disabled=true;$('pauseSend').disabled=false;$('makeFolder').disabled=true;$('sendFolder').disabled=true;$('sendFiles').disabled=true;renderPending();
+    let count=0;
+    try{for(let i=0;i<files.length;i++){cancelled();await sendOne(files[i],folder,i,files.length);count++;} $('sendMessage').textContent=count+'件の保存が完了しました。';$('sendFiles').value='';$('selectedFiles').replaceChildren();$('transferStatus').textContent='完了';}
+    catch(e){$('sendMessage').textContent=(e.name==='AbortError'?'中断しました。保存済みの位置から再開できます。':e.message+' 同じファイルを選んで再試行できます。')+'（'+count+'件完了）';}
+    finally{sending=false;controller=null;$('pauseSend').disabled=true;$('sendFolder').disabled=false;$('sendFiles').disabled=false;await loadSendInfo();}
+};
+$('pauseSend').onclick=()=>{stopSending=true;if(controller)controller.abort();$('pauseSend').disabled=true;};
