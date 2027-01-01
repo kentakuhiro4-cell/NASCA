@@ -15,7 +15,7 @@ for n in ("MainActivity.java","NascaSecurity.java","NascaTransfer.java"):
 p=src/"app/build.gradle"
 s=p.read_text()
 s=sub(s,"applicationId 'jp.familyalbum.nas'","applicationId 'jp.familyalbum.nas.v2'")
-s=sub(s,"versionCode 2; versionName '0.1.1'","versionCode 3; versionName '0.2.0'")
+s=sub(s,"versionCode 2; versionName '0.1.1'","versionCode 4; versionName '0.2.1'")
 save(p,s)
 p=src/"app/src/main/AndroidManifest.xml"
 s=p.read_text()
@@ -64,5 +64,9 @@ s=sub(s,"$('hint').textContent=x.video?", "if(x.uploader)$('detail').textContent
 s=sub(s,"for(let el of document.querySelectorAll('[data-type]'))el.onclick=", (overlay/"web-v2.js").read_text(encoding="utf-8")+"\nfor(let el of document.querySelectorAll('[data-type]'))el.onclick=")
 s=sub(s,"if(json.indexing){$('status').textContent=", "if(json.hot){$('status').textContent='端末が高温のため一部処理を停止しています。';}if(json.indexing){$('status').textContent=")
 s=sub(s,"x.folder===f", "(x.folder===f||x.folder.startsWith(f+'/'))")
+s=sub(s,"async function load(){","async function load(refresh=false){")
+s=sub(s,"fetch('/api/list',{cache:'no-store'})","fetch(refresh===true?'/api/list?refresh=1':'/api/list',{cache:'no-store'})")
+s=sub(s,"$('reload').onclick=load","$('reload').onclick=()=>refreshViewer()")
+s=sub(s,'viewport-fit=cover','viewport-fit=auto')
 save(p,s)
 print("NASCA v2 overlays applied")
