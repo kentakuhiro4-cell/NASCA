@@ -16,3 +16,14 @@ for(const buffer of [Buffer.alloc(0),Buffer.from('abc'),Buffer.alloc(55,17),Buff
 }
 for(const id of ['folderActions','navView','navSend','sendPage','sendFolder','sendFiles','transferProgress','pendingRows'])assert(html.includes('id="'+id+'"'),id);
 console.log('PASS: generated HTML script syntax, SHA-256 standard comparison, required UI controls');
+
+const manifest=JSON.parse(fs.readFileSync('source/app/src/main/assets/manifest.webmanifest','utf8'));
+assert.equal(manifest.name,'NASCA');assert.equal(manifest.start_url,'/');assert.equal(manifest.scope,'/');
+assert(html.includes('rel="apple-touch-icon" sizes="180x180" href="/nasca-icon-180.png"'));
+assert(html.includes('rel="manifest" href="/manifest.webmanifest"'));
+const server=fs.readFileSync('source/app/src/main/java/jp/familyalbum/nas/AlbumService.java','utf8');
+for(const icon of manifest.icons){assert(server.includes('case "'+icon.src+'"'));assert(icon.type==='image/png');}
+assert(server.includes('getDrawable(R.drawable.ic_album)'));
+assert(server.indexOf('shortcutAsset(path,out,head)')<server.indexOf('String user=security.auth'));
+assert(server.indexOf('NascaSecurity.secureSocket(this,s')<server.indexOf('shortcutAsset(path,out,head)'));
+console.log('PASS: home screen icon metadata, manifest and restricted branding routes');

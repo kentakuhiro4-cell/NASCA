@@ -87,6 +87,34 @@
          }catch(Exception e){try{z.close();}catch(Exception ignored){}throw e;}
      }finally{zipSlot.release();}
  }
+ // Only the generic NASCA branding is available before login, and only on the existing VPN-bound socket.
+ private final Map<Integer,byte[]> shortcutIcons=new HashMap<>();
+ private synchronized byte[] shortcutIcon(int size)throws IOException{
+     byte[] old=shortcutIcons.get(size);if(old!=null)return old;
+     Bitmap bitmap=Bitmap.createBitmap(size,size,Bitmap.Config.ARGB_8888);
+     try{
+         android.graphics.drawable.Drawable icon=getDrawable(R.drawable.ic_album);
+         if(icon==null)throw new IOException("NASCA icon unavailable");
+         icon=icon.mutate();icon.setBounds(0,0,size,size);icon.draw(new Canvas(bitmap));
+         ByteArrayOutputStream buf=new ByteArrayOutputStream();
+         if(!bitmap.compress(Bitmap.CompressFormat.PNG,100,buf))throw new IOException("NASCA icon encoding failed");
+         byte[] png=buf.toByteArray();shortcutIcons.put(size,png);return png;
+     }finally{bitmap.recycle();}
+ }
+ private boolean shortcutAsset(String path,OutputStream out,boolean head)throws IOException{
+     final String cacheHeader="Cache-Control: public, max-age=3600\r\n";
+     if(path.equals("/manifest.webmanifest")){
+         try(InputStream stream=getAssets().open("manifest.webmanifest")){reply(out,200,"application/manifest+json; charset=utf-8",readAll(stream),head,cacheHeader);}return true;
+     }
+     int size;
+     switch(path){
+         case "/nasca-icon-180.png":size=180;break;
+         case "/favicon.ico":case "/nasca-icon-192.png":size=192;break;
+         case "/nasca-icon-512.png":size=512;break;
+         default:return false;
+     }
+     reply(out,200,"image/png",shortcutIcon(size),head,cacheHeader);return true;
+ }
  private void serve(Socket socket){
      active.incrementAndGet();lastUse=System.currentTimeMillis();PowerManager.WakeLock work=workLock("request",15*60*1000L);
      try(Socket s=socket){
@@ -101,9 +129,10 @@
          if(!ended||!NascaSecurity.secureSocket(this,s,h.get("host"))||h.containsKey("transfer-encoding"))return;
          boolean head=a[0].equals("HEAD"),post=a[0].equals("POST");
          if(!head&&!post&&!a[0].equals("GET")){reply(out,405,"text/plain",new byte[0],false,"Allow: GET, HEAD, POST\r\n");return;}
+         String path=a[1].split("\\?",2)[0];
+         if(!post&&(!h.containsKey("content-length")||h.get("content-length").equals("0"))&&shortcutAsset(path,out,head))return;
          String user=security.auth(s.getInetAddress().getHostAddress(),h.get("authorization"));
          if(user==null){reply(out,401,"text/plain; charset=utf-8","ログインしてください".getBytes(StandardCharsets.UTF_8),head,"WWW-Authenticate: Basic realm=\"NASCA v2\"\r\n");return;}
-         String path=a[1].split("\\?",2)[0];
          if(post){s.setSoTimeout(90000);writeRequest(path,user,in,out,h);out.flush();return;}
          if(h.containsKey("content-length")&&!h.get("content-length").equals("0"))return;
          if(path.equals("/")||path.equals("/index.html")){reply(out,200,"text/html; charset=utf-8",html,head,null);return;}

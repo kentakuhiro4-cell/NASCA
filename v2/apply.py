@@ -15,7 +15,7 @@ for n in ("MainActivity.java","NascaSecurity.java","NascaTransfer.java"):
 p=src/"app/build.gradle"
 s=p.read_text()
 s=sub(s,"applicationId 'jp.familyalbum.nas'","applicationId 'jp.familyalbum.nas.v2'")
-s=sub(s,"versionCode 2; versionName '0.1.1'","versionCode 5; versionName '0.2.2'")
+s=sub(s,"versionCode 2; versionName '0.1.1'","versionCode 6; versionName '0.2.3'")
 save(p,s)
 p=src/"app/src/main/AndroidManifest.xml"
 s=p.read_text()
@@ -68,5 +68,7 @@ s=sub(s,"async function load(){","async function load(refresh=false){")
 s=sub(s,"fetch('/api/list',{cache:'no-store'})","fetch(refresh===true?'/api/list?refresh=1':'/api/list',{cache:'no-store',headers:refresh===true?{'X-Nasca-Request':'1'}:{}})")
 s=sub(s,"$('reload').onclick=load","$('reload').onclick=()=>refreshViewer()")
 s=sub(s,'viewport-fit=cover','viewport-fit=auto')
+s=sub(s,'<title>NASCA</title>', '<meta name="application-name" content="NASCA"><link rel="icon" type="image/png" sizes="192x192" href="/nasca-icon-192.png"><link rel="apple-touch-icon" sizes="180x180" href="/nasca-icon-180.png"><link rel="manifest" href="/manifest.webmanifest"><title>NASCA</title>')
+(src/"app/src/main/assets/manifest.webmanifest").write_text('{"id":"/","name":"NASCA","short_name":"NASCA","lang":"ja","start_url":"/","scope":"/","display":"standalone","background_color":"#245D52","theme_color":"#245D52","icons":[{"src":"/nasca-icon-192.png","sizes":"192x192","type":"image/png","purpose":"any"},{"src":"/nasca-icon-512.png","sizes":"512x512","type":"image/png","purpose":"any"}]}',encoding="utf-8")
 save(p,s)
 print("NASCA v2 overlays applied")
