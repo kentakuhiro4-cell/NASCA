@@ -8,7 +8,7 @@ from playwright.sync_api import sync_playwright
 HTML=Path("source/app/src/main/assets/index.html").read_bytes()
 IMG=base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jR2sAAAAASUVORK5CYII=")
 OLD="a"*64; NEW="b"*64; PHOTO="c"*64
-folders=[{"id":OLD,"name":"昔の写真 / 2015年","count":1,"cover":PHOTO}]
+folders=[{"id":OLD,"name":"昔の写真 / 2015年","count":1,"cover":PHOTO},{"id":"d"*64,"name":"昔の写真 / 2015年 / 旅行","count":0,"cover":""}]+[{"id":f"{n+100:064x}","name":f"昔の写真 / 2015年 / フォルダ{n:02d}","count":0,"cover":""} for n in range(25)]
 items=[{"id":PHOTO,"name":"sample.png","folder":folders[0]["name"],"video":False,"date":1451606400000,"dateSource":"撮影日","duration":0,"mime":"image/png","uploader":"father"}]
 sessions={}
 chunk_offsets=[]
@@ -35,7 +35,7 @@ class H(BaseHTTPRequestHandler):
         elif path=="/api/write/info":
             with lock:
                 pending=[{k:v for k,v in s.items() if k!="data"} for s in sessions.values() if not s.get("done")]
-                self.out({"enabled":True,"user":"hiro","folders":[{"id":NEW,"name":"旅行"}] if len(folders)>1 else [],"pending":pending,"maxFile":1024**3,"chunk":UNIT})
+                self.out({"enabled":True,"user":"hiro","folders":[{"id":NEW,"name":"旅行"}] if any(f["id"]==NEW for f in folders) else [],"pending":pending,"maxFile":1024**3,"chunk":UNIT})
         elif path.startswith(("/thumb/","/preview/","/media/")):self.out(IMG,kind="image/png")
         else:self.out({"error":"not found"},404)
     def do_POST(self):
@@ -83,13 +83,24 @@ with sync_playwright() as p:
     page.goto(url);page.wait_for_selector(".tile")
     assert page.locator("header").inner_text().strip()=="NASCA"
     page.locator('[data-type=folder]').click();page.wait_for_selector(".folderOpen")
-    page.locator(".folderOpen").first.click();page.wait_for_selector(".tile")
+    assert page.locator(".folderText strong").all_inner_texts()==["昔の写真"]
+    page.locator(".folderOpen").first.click();assert page.locator(".folderText strong").all_inner_texts()==["2015年"]
+    page.locator(".folderOpen").first.click();page.wait_for_selector(".tile",state="attached")
+    assert page.locator(".folderText strong").count()==26
+    page.wait_for_selector("#scrollGrip")
+    page.locator("#scrollGrip").focus();page.keyboard.press("End");assert page.evaluate("window.scrollY")>0
+    page.locator("#scrollGrip").focus();page.keyboard.press("Home")
+    page.locator(".folderOpen").filter(has_text="旅行").click()
+    assert page.locator(".folderHeading").inner_text()=="旅行"
+    page.locator("#folderBack").click();assert page.locator(".folderHeading").inner_text()=="2015年"
+    page.locator("#folderBack").click();assert page.locator(".folderHeading").inner_text()=="昔の写真"
+    page.locator(".folderOpen").first.click();page.wait_for_selector(".tile",state="attached")
     assert page.locator("#folderActions a").get_attribute("href")=="/zip/"+OLD
     page.locator(".tile").first.click();page.locator("#info").click()
     assert "追加：father" in page.locator("#detail").inner_text()
     page.locator("#close").click()
     page.goto(url+"?folder="+OLD);page.wait_for_selector(".tile")
-    assert page.locator("#folder").input_value()==folders[0]["name"]
+    assert page.locator(".folderHeading").inner_text()=="2015年"
     page.locator("#navSend").click();page.wait_for_function("!document.getElementById('makeFolder').disabled")
     page.once("dialog",lambda d:d.accept("旅行"));page.locator("#makeFolder").click()
     page.wait_for_function("document.getElementById('sendFolder').value==='"+NEW+"'")

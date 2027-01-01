@@ -2,17 +2,55 @@
 /* Folder browsing and transfers. No external scripts, storage or analytics. */
 const folderActions=$('folderActions'),sendPage=$('sendPage'),viewPage=document.querySelector('main.main');
 let sharedApplied=false,sendInfo=null,sending=false,controller=null,stopSending=false;
+let folderPath='',folderTree=new Map();
+const folderParts=s=>s.split('/').map(x=>x.trim()).filter(Boolean);
+const folderKey=s=>folderParts(s).join('/');
+const folderLeaf=s=>folderParts(s).at(-1)||'フォルダ';
+const folderParent=s=>folderParts(s).slice(0,-1).join('/');
+function rebuildFolderTree(){
+    const next=new Map([['',{key:'',name:'',children:new Set(),actual:null}]]);
+    function add(raw){let parent='';for(const part of folderParts(raw)){const key=parent?parent+'/'+part:part;
+        if(!next.has(key))next.set(key,{key,name:part,children:new Set(),actual:null});
+        next.get(parent).children.add(key);parent=key;}return next.get(parent);}
+    for(const f of folderData)add(f.name).actual=f;
+    for(const m of data)add(m.folder);
+    folderTree=next;
+}
 function setKind(value){kind=value;for(const b of document.querySelectorAll('[data-type]'))b.setAttribute('aria-pressed',String(b.dataset.type===value));}
+function folderState(path,replace=false){
+    const url=new URL(location.href),actual=folderTree.get(path)?.actual;
+    if(actual)url.searchParams.set('folder',actual.id);else url.searchParams.delete('folder');
+    history[replace?'replaceState':'pushState']({nascaFolder:true,path},'',url);
+}
 function applySharedFolder(){
-    if(sharedApplied)return;
-    const id=new URLSearchParams(location.search).get('folder');
-    if(!id){sharedApplied=true;return;}
-    const f=folderData.find(x=>x.id===id);if(!f)return;
-    setKind('all');$('year').value='';$('month').value='';$('folder').value=f.name;sharedApplied=true;
+    rebuildFolderTree();
+    if(!sharedApplied){
+        const id=new URLSearchParams(location.search).get('folder'),f=folderData.find(x=>x.id===id),state=history.state;
+        if(f||state?.nascaFolder){const wanted=f?folderKey(f.name):state.path;
+            if(folderTree.has(wanted)){folderPath=wanted;setKind('folder');folderState(folderPath,true);sharedApplied=true;}
+        }else if(!id)sharedApplied=true;
+    }
+    if(kind==='folder')while(folderPath&&!folderTree.has(folderPath))folderPath=folderParent(folderPath);
 }
-function openFolder(f){
-    setKind('all');$('year').value='';$('month').value='';$('folder').value=f.name;filter();window.scrollTo(0,0);
+function showFolder(path,push=true){
+    if(!folderTree.has(path))return;
+    if(kind!=='folder'){setKind('folder');folderPath='';folderState('',false);}
+    if(push&&path!==folderPath)folderState(path);
+    folderPath=path;setKind('folder');$('year').value='';$('month').value='';$('folder').value='';filter();window.scrollTo(0,0);
 }
+function openFolder(f){showFolder(folderKey(f.name));}
+function parentFolder(){if(folderPath){const parent=folderParent(folderPath);showFolder(parent,false);folderState(parent,true);}}
+function selectGalleryTab(value){
+    if(value==='folder'){if(kind!=='folder')showFolder('');else{filter();window.scrollTo(0,0);}}
+    else{if(kind==='folder'){const url=new URL(location.href);url.searchParams.delete('folder');history.pushState({nascaGallery:value},'',url);}setKind(value);filter();window.scrollTo(0,0);}
+}
+window.addEventListener('popstate',e=>{
+    if(!viewer.hidden)close();
+    if(e.state?.nascaFolder&&folderTree.has(e.state.path)){setKind('folder');folderPath=e.state.path;}
+    else{const id=new URLSearchParams(location.search).get('folder'),f=folderData.find(x=>x.id===id);
+        if(f){folderPath=folderKey(f.name);setKind('folder');}else{setKind(e.state?.nascaGallery||'all');$('folder').value='';}}
+    filter();window.scrollTo(0,0);
+});
 function shareFolder(f){
     const url=new URL('/',location.href);url.searchParams.set('folder',f.id);
     // Clipboard APIs can be unavailable over HTTP inside the encrypted VPN.
@@ -21,32 +59,51 @@ function shareFolder(f){
     prompt('家族へ送るリンク（Tailscale接続とログインが必要）',url.href);
 }
 function renderFolderActions(){
-    folderActions.replaceChildren();
-    const f=folderData.find(x=>x.name===$('folder').value);
-    folderActions.hidden=!f;if(!f)return;
-    const title=document.createElement('strong');title.textContent=f.name;
+    folderActions.replaceChildren();const inTree=kind==='folder',f=inTree?folderTree.get(folderPath)?.actual:folderData.find(x=>x.name===$('folder').value);
+    folderActions.hidden=!inTree&&!f;if(folderActions.hidden)return;
+    if(inTree){
+        const back=document.createElement('button');back.type='button';back.id='folderBack';back.textContent='‹ 戻る';back.disabled=!folderPath;back.onclick=parentFolder;
+        const title=document.createElement('strong');title.className='folderHeading';title.textContent=folderLeaf(folderPath);folderActions.append(back,title);
+        const home=document.createElement('button');home.type='button';home.textContent='最上位';home.disabled=!folderPath;home.onclick=()=>showFolder('');folderActions.append(home);
+    }else{const title=document.createElement('strong');title.textContent=folderLeaf(f.name);folderActions.append(title);}
+    if(!f)return;
     const share=document.createElement('button');share.type='button';share.textContent='共有リンク';share.onclick=()=>shareFolder(f);
     const zip=document.createElement('a');zip.textContent='一括保存（ZIP）';zip.href='/zip/'+f.id;zip.download='NASCA.zip';zip.onclick=e=>{if(!confirm('選択フォルダ内の写真・動画と子フォルダをZIPで保存します。続けますか？'))e.preventDefault();};
-    const back=document.createElement('button');back.type='button';back.textContent='フォルダ一覧';back.onclick=()=>{setKind('folder');filter();};
-    folderActions.append(title,back,share,zip);
+    folderActions.append(share,zip);
 }
-function renderFolders(){
-    if(thumbObserver)thumbObserver.disconnect();if(moreObserver)moreObserver.disconnect();
-    gallery.replaceChildren();folderActions.replaceChildren();folderActions.hidden=true;$('more').hidden=true;
-    $('status').textContent=folderData.length+' フォルダ';
-    if(!folderData.length){const p=document.createElement('p');p.className='empty';p.textContent='共有フォルダを読み込んでいます。';gallery.append(p);return;}
-    for(const f of folderData){
+function renderFolderRows(){
+    const node=folderTree.get(folderPath);if(!node)return 0;
+    const children=[...node.children].map(k=>folderTree.get(k)).sort((a,b)=>a.name.localeCompare(b.name,'ja',{numeric:true}));
+    for(const child of children){
         const row=document.createElement('div');row.className='folderRow';
-        const open=document.createElement('button');open.className='folderOpen';open.type='button';open.onclick=()=>openFolder(f);
-        let icon;if(f.cover){icon=document.createElement('img');icon.src='/thumb/'+f.cover;icon.alt='';icon.loading='lazy';}else{icon=document.createElement('span');icon.textContent='▤';}
-        icon.className='folderCover';
+        const open=document.createElement('button');open.className='folderOpen';open.type='button';open.onclick=()=>showFolder(child.key);
+        const icon=document.createElement('span');icon.className='folderCover';icon.setAttribute('aria-hidden','true');
         const label=document.createElement('span');label.className='folderText';
-        const name=document.createElement('strong');name.textContent=f.name;
-        const count=document.createElement('small');count.textContent='直下 '+f.count+'件';
-        label.append(name,count);open.append(icon,label);
-        const share=document.createElement('button');share.type='button';share.className='folderShare';share.textContent='共有';share.onclick=()=>shareFolder(f);row.append(open,share);gallery.append(row);
-    }
+        const name=document.createElement('strong');name.textContent=child.name;
+        const count=document.createElement('small');const n=child.actual?.count||0;count.textContent=[child.children.size?child.children.size+' フォルダ':'',n?n+' 件':''].filter(Boolean).join(' ・ ')||'フォルダ';
+        const arrow=document.createElement('span');arrow.className='folderArrow';arrow.textContent='›';arrow.setAttribute('aria-hidden','true');
+        label.append(name,count);open.append(icon,label,arrow);row.append(open);gallery.append(row);
+    }return children.length;
 }
+const scrollRail=$('scrollRail'),scrollGrip=$('scrollGrip');let scrollDrag=null,scrollFrame=0;
+function scrollMax(){return Math.max(0,document.documentElement.scrollHeight-window.innerHeight);}
+function syncScrollGrip(){
+    scrollFrame=0;const max=scrollMax();scrollRail.hidden=viewPage.hidden||!viewer.hidden||max<100;if(scrollRail.hidden)return;
+    const travel=Math.max(0,scrollRail.clientHeight-scrollGrip.offsetHeight);
+    scrollGrip.style.top=(travel*Math.min(1,Math.max(0,window.scrollY/max)))+'px';
+    scrollGrip.setAttribute('aria-valuenow',String(Math.round(100*window.scrollY/max)));
+}
+function scheduleScrollGrip(){if(!scrollFrame)scrollFrame=requestAnimationFrame(syncScrollGrip);}
+function dragTo(y){const r=scrollRail.getBoundingClientRect(),travel=Math.max(1,r.height-scrollGrip.offsetHeight);
+    const ratio=Math.min(1,Math.max(0,(y-r.top-scrollDrag.grab)/travel));window.scrollTo(0,Math.round(scrollMax()*ratio));scheduleScrollGrip();}
+scrollRail.addEventListener('pointerdown',e=>{if(e.button!==0)return;e.preventDefault();scrollDrag={id:e.pointerId,grab:e.target===scrollGrip?e.clientY-scrollGrip.getBoundingClientRect().top:scrollGrip.offsetHeight/2};scrollRail.setPointerCapture(e.pointerId);dragTo(e.clientY);});
+scrollRail.addEventListener('pointermove',e=>{if(scrollDrag?.id===e.pointerId)dragTo(e.clientY);});
+for(const type of ['pointerup','pointercancel','lostpointercapture'])scrollRail.addEventListener(type,e=>{if(scrollDrag?.id===e.pointerId)scrollDrag=null;});
+scrollGrip.addEventListener('keydown',e=>{let y=window.scrollY;switch(e.key){case 'ArrowDown':y+=100;break;case 'ArrowUp':y-=100;break;case 'PageDown':y+=innerHeight*.8;break;case 'PageUp':y-=innerHeight*.8;break;case 'Home':y=0;break;case 'End':y=scrollMax();break;default:return;}e.preventDefault();window.scrollTo(0,y);});
+window.addEventListener('scroll',scheduleScrollGrip,{passive:true});window.addEventListener('resize',scheduleScrollGrip);
+if('ResizeObserver'in window)new ResizeObserver(scheduleScrollGrip).observe(document.body);
+new MutationObserver(scheduleScrollGrip).observe(viewer,{attributes:true,attributeFilter:['hidden']});
+new MutationObserver(scheduleScrollGrip).observe(viewPage,{attributes:true,attributeFilter:['hidden']});
 function bytes(n){if(n>=1024*1024*1024)return (n/(1024*1024*1024)).toFixed(2)+' GB';if(n>=1024*1024)return (n/(1024*1024)).toFixed(1)+' MB';return (n/1024).toFixed(1)+' KB';}
 async function requestJson(path,options={}){
     const parent=options.signal, local=new AbortController();

@@ -42,17 +42,17 @@ jobs:
           gradle-version: '8.9'
       - run: gradle --no-daemon :app:assembleDebug
         working-directory: source
-      - run: cp source/app/build/outputs/apk/debug/app-debug.apk NASCA-v0.2.3-test.apk
+      - run: cp source/app/build/outputs/apk/debug/app-debug.apk NASCA-v0.2.4-test.apk
       - name: Verify APK signature and generate checksum
         run: |
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs NASCA-v0.2.3-test.apk
-          sha256sum NASCA-v0.2.3-test.apk > NASCA-v0.2.3-test.apk.sha256
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs NASCA-v0.2.4-test.apk
+          sha256sum NASCA-v0.2.4-test.apk > NASCA-v0.2.4-test.apk.sha256
       - uses: actions/upload-artifact@v4
         with:
-          name: NASCA-v0.2.3-test
+          name: NASCA-v0.2.4-test
           path: |
-            NASCA-v0.2.3-test.apk
-            NASCA-v0.2.3-test.apk.sha256
+            NASCA-v0.2.4-test.apk
+            NASCA-v0.2.4-test.apk.sha256
           if-no-files-found: error
   browser-test:
     runs-on: ubuntu-24.04

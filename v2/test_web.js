@@ -27,3 +27,6 @@ assert(server.includes('getDrawable(R.drawable.ic_album)'));
 assert(server.indexOf('shortcutAsset(path,out,head)')<server.indexOf('String user=security.auth'));
 assert(server.indexOf('NascaSecurity.secureSocket(this,s')<server.indexOf('shortcutAsset(path,out,head)'));
 console.log('PASS: home screen icon metadata, manifest and restricted branding routes');
+
+for(const id of ['scrollRail','scrollGrip'])assert(html.includes('id="'+id+'"'),id);
+assert(js.includes('function rebuildFolderTree()')&&js.includes('function parentFolder()'));

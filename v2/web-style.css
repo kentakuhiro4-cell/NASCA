@@ -31,3 +31,14 @@ header h1{height:45px;display:flex;align-items:center;font-size:21px;letter-spac
 @media(min-width:700px){.main{padding:14px 24px 30px}.tabs{flex:1 0 100%}.tabs button{min-width:0}.filters>select,.filters>#density{flex:1 1 130px}}
 
 html{overscroll-behavior-y:contain}#pullRefresh{height:0;overflow:hidden;display:flex;align-items:center;justify-content:center;color:var(--green);font-size:13px;font-weight:600;text-align:center}body{padding-top:env(safe-area-inset-top,0px)}header{padding-top:0} .appNav{padding-bottom:env(safe-area-inset-bottom,0px)}
+
+.main{padding-right:50px}
+.folderRow{padding:3px 0}.folderOpen{min-height:68px;padding:7px 6px;gap:14px}
+.folderCover{width:48px;height:48px;background:transparent;position:relative;display:block}
+.folderCover:before{content:'';position:absolute;left:3px;top:9px;width:20px;height:12px;background:#d6a74a;border-radius:4px 4px 0 0}
+.folderCover:after{content:'';position:absolute;left:3px;top:16px;width:42px;height:29px;background:#e6bd66;border-radius:4px}
+.folderText{flex:1;min-width:0}.folderText strong{font-size:17px;font-weight:600;line-height:1.35;overflow-wrap:anywhere}.folderText small{font-size:12px}.folderArrow{font-size:28px;color:var(--muted);margin-left:auto}
+#folderActions{gap:8px}#folderActions .folderHeading{flex:1 1 120px;font-size:19px;min-width:0;overflow-wrap:anywhere}#folderActions #folderBack{font-size:17px;min-height:48px;font-weight:650}#folderActions button:disabled{opacity:.35}
+#scrollRail{position:fixed;z-index:6;right:max(3px,env(safe-area-inset-right));top:calc(58px + env(safe-area-inset-top));bottom:calc(68px + env(safe-area-inset-bottom));width:40px;border-radius:22px;background:rgba(23,104,92,.09);touch-action:none;user-select:none}
+#scrollGrip{position:absolute;left:0;width:40px;height:68px;min-height:68px;padding:0;border-radius:20px;background:#17685c;color:#fff;border:2px solid #fff;box-shadow:0 1px 5px #0003;font-size:23px;line-height:1;touch-action:none}
+@media(min-width:700px){.main{padding-right:56px}}
