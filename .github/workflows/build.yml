@@ -17,6 +17,17 @@ jobs:
           mkdir -p source
           unzip -q NASCA_GitHub_ready.zip -d source
           test -f source/app/build.gradle
+      - name: Apply source compilation fix
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path('source/app/src/main/java/jp/familyalbum/nas/MainActivity.java')
+          s = p.read_text(encoding='utf-8')
+          old = 'stable.setOnCheckedChangeListener((b,on)->'
+          new = 'stable.setOnCheckedChangeListener((buttonView,on)->'
+          assert s.count(old) == 1, 'Expected exactly one matching listener'
+          p.write_text(s.replace(old, new), encoding='utf-8')
+          PY
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
