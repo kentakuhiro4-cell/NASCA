@@ -14,6 +14,7 @@ sessions={}
 chunk_offsets=[]
 fail_once=True
 lost_reply=True
+lost_offsets=set()
 finish_lost=True
 refresh_count=0
 lock=threading.Lock()
@@ -50,6 +51,8 @@ class H(BaseHTTPRequestHandler):
                 obj=json.loads(raw);s=sessions.setdefault(obj["id"],dict(obj,offset=0,done=False,data=bytearray()))
                 assert s["fingerprint"]==obj["fingerprint"] and s["folder"]==obj["folder"]
                 self.out({"id":s["id"],"offset":s["offset"],"done":s["done"],"name":s["name"]})
+            elif path=="/api/upload/status":
+                s=sessions[json.loads(raw)["id"]];self.out({"id":s["id"],"offset":s["offset"],"done":s["done"],"name":s["name"]})
             elif path=="/api/upload/chunk":
                 s=sessions[self.headers["X-Nasca-Upload"]];offset=int(self.headers["X-Nasca-Offset"])
                 chunk_offsets.append(offset)
@@ -57,8 +60,8 @@ class H(BaseHTTPRequestHandler):
                     fail_once=False;self.out({"error":"テスト用通信中断"},503);return
                 assert s["offset"]==offset
                 s["data"]+=raw;s["offset"]+=len(raw)
-                if offset==0 and lost_reply:
-                    lost_reply=False;self.out(b"{",200,"application/json; charset=utf-8");return
+                if offset not in lost_offsets:
+                    lost_offsets.add(offset);self.out(b"{",200,"application/json; charset=utf-8");return
                 self.out({"id":s["id"],"offset":s["offset"],"done":False,"name":s["name"]})
             elif path=="/api/upload/finish":
                 s=sessions[json.loads(raw)["id"]];assert hashlib.sha256(s["data"]).hexdigest()==s["fingerprint"];assert len(s["data"])==s["size"]
@@ -71,7 +74,7 @@ class H(BaseHTTPRequestHandler):
 srv=ThreadingHTTPServer(("127.0.0.1",0),H)
 threading.Thread(target=srv.serve_forever,daemon=True).start()
 url=f"http://127.0.0.1:{srv.server_port}/"
-sample=b"\x89PNG\r\n\x1a\n"+bytes(range(256))*(UNIT//256+3)
+sample=b"\x00\x00\x00\x18ftypmp42"+bytes(range(256))*(6*UNIT//256+3)
 with sync_playwright() as p:
     chrome=shutil.which("google-chrome") or shutil.which("chromium") or shutil.which("chromium-browser")
     browser=p.chromium.launch(executable_path=chrome or None,headless=True,args=["--no-sandbox"])
@@ -90,11 +93,11 @@ with sync_playwright() as p:
     page.locator("#navSend").click();page.wait_for_function("!document.getElementById('makeFolder').disabled")
     page.once("dialog",lambda d:d.accept("旅行"));page.locator("#makeFolder").click()
     page.wait_for_function("document.getElementById('sendFolder').value==='"+NEW+"'")
-    page.locator("#sendFiles").set_input_files({"name":"trip.png","mimeType":"image/png","buffer":sample})
+    page.locator("#sendFiles").set_input_files({"name":"trip.mp4","mimeType":"video/mp4","buffer":sample})
     page.locator("#startSend").click()
     page.wait_for_function("document.getElementById('sendMessage').textContent.includes('1件の保存が完了')",timeout=120000)
     assert len(sessions)==1 and list(sessions.values())[0]["done"]
-    assert chunk_offsets==[0,UNIT,UNIT],chunk_offsets
+    assert chunk_offsets==[0,UNIT,UNIT,2*UNIT,3*UNIT,4*UNIT,5*UNIT,6*UNIT],chunk_offsets
     assert bytes(list(sessions.values())[0]["data"])==sample
     assert not errs,errs
     page.locator("#navView").click();page.wait_for_selector(".tile")

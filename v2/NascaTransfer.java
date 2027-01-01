@@ -184,16 +184,18 @@ final class NascaTransfer {
         String name=displayName(u);if(name==null||!name.startsWith(".nasca-"+p.getString("id")))throw new Failure(409,"一時ファイルを確認できません");
         return u;
     }
+    synchronized JSONObject status(String id,String user)throws Exception{return response(owned(id,user));}
     synchronized JSONObject chunk(String id,String user,long offset,byte[] data)throws Exception{
         temperature();JSONObject p=owned(id,user);if(p.optBoolean("done"))return response(p);
         long current=p.getLong("offset"),size=p.getLong("size");
+        if(data.length>0&&data.length<=MAX_CHUNK&&offset>=0&&offset<current&&offset+data.length<=current)return response(p);
         if(data.length<=0||data.length>MAX_CHUNK||offset!=current||offset+data.length>size||p.has("finalName"))throw new Failure(409,"送信位置が一致しません。送信を再開してください");
         space(data.length);Uri u=stage(p);
         ParcelFileDescriptor fd=cr.openFileDescriptor(u,"rw");
         if(fd==null)throw new IOException("ファイルを開けません");
         try(ParcelFileDescriptor.AutoCloseOutputStream stream=new ParcelFileDescriptor.AutoCloseOutputStream(fd)){
             FileChannel ch=stream.getChannel();if(ch.size()<current)throw new IOException("一時ファイルのサイズが不正です");
-            ch.truncate(current);ch.position(current);
+            if(ch.size()>current)ch.truncate(current);ch.position(current);
             try{stream.write(data);stream.flush();ch.force(true);p.put("offset",current+data.length);save(p);}
             catch(Exception e){ch.truncate(current);ch.force(true);throw e;}
         }

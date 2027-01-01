@@ -19,6 +19,7 @@
              switch(path){
                  case "/api/folder/create":result=transfer.createFolder(req);requestScan();break;
                  case "/api/upload/begin":result=transfer.begin(req,user);break;
+                 case "/api/upload/status":result=transfer.status(req.optString("id",""),user);break;
                  case "/api/upload/finish":result=transfer.finish(req.optString("id",""),user);requestScan();break;
                  case "/api/upload/discard":result=transfer.discard(req.optString("id",""),user);break;
                  default:throw new NascaTransfer.Failure(404,"操作がありません");
@@ -103,7 +104,7 @@
          String user=security.auth(s.getInetAddress().getHostAddress(),h.get("authorization"));
          if(user==null){reply(out,401,"text/plain; charset=utf-8","ログインしてください".getBytes(StandardCharsets.UTF_8),head,"WWW-Authenticate: Basic realm=\"NASCA v2\"\r\n");return;}
          String path=a[1].split("\\?",2)[0];
-         if(post){writeRequest(path,user,in,out,h);out.flush();s.shutdownOutput();return;}
+         if(post){s.setSoTimeout(90000);writeRequest(path,user,in,out,h);out.flush();return;}
          if(h.containsKey("content-length")&&!h.get("content-length").equals("0"))return;
          if(path.equals("/")||path.equals("/index.html")){reply(out,200,"text/html; charset=utf-8",html,head,null);return;}
          if(path.equals("/api/status")||path.equals("/api/list")){

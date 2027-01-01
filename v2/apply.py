@@ -15,7 +15,7 @@ for n in ("MainActivity.java","NascaSecurity.java","NascaTransfer.java"):
 p=src/"app/build.gradle"
 s=p.read_text()
 s=sub(s,"applicationId 'jp.familyalbum.nas'","applicationId 'jp.familyalbum.nas.v2'")
-s=sub(s,"versionCode 2; versionName '0.1.1'","versionCode 4; versionName '0.2.1'")
+s=sub(s,"versionCode 2; versionName '0.1.1'","versionCode 5; versionName '0.2.2'")
 save(p,s)
 p=src/"app/src/main/AndroidManifest.xml"
 s=p.read_text()

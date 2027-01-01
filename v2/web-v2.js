@@ -157,10 +157,30 @@ function progress(file,offset,startAt,t,index,total){
     const eta=sec>0?' ／ 残り約 '+Math.floor(sec/60)+'分 '+sec%60+'秒':'';
     $('transferStatus').textContent=(index+1)+'/'+total+' '+file.name+' ／ '+pc+'%（'+bytes(offset)+' / '+bytes(file.size)+'）'+eta;
 }
-function retryable(e){return e.retryable===true||e.status===409;}
-async function backoff(attempt){
-    cancelled();$('transferStatus').textContent='通信を再確認中（'+attempt+'/4）…';
-    await new Promise(r=>setTimeout(r,Math.min(4000,400*2**(attempt-1))));cancelled();
+// Explicit binary buffers avoid browser-specific File/Blob request streaming.
+// Every lost/ambiguous acknowledgement is reconciled with the durable server offset.
+function transferError(message,status=0){const e=Error(message);e.status=status;e.retryable=!status||[408,409,429,500,502,503,504].includes(status);return e;}
+function uploadRequest(path,body,headers,signal,timeout=90000){
+    return new Promise((resolve,reject)=>{
+        if(signal?.aborted){reject(new DOMException('中断しました','AbortError'));return;}
+        const xhr=new XMLHttpRequest();let settled=false;
+        const abort=()=>xhr.abort();
+        function finish(error,value){if(settled)return;settled=true;signal?.removeEventListener('abort',abort);error?reject(error):resolve(value);}
+        xhr.open('POST',path+'?request='+newUploadId(),true);xhr.timeout=timeout;
+        xhr.setRequestHeader('X-Nasca-Request','1');for(const [k,v] of Object.entries(headers))xhr.setRequestHeader(k,v);
+        xhr.onload=()=>{let data;try{data=JSON.parse(xhr.responseText);}catch(e){finish(transferError('応答を読み取れません（HTTP '+xhr.status+'）',xhr.status>=400?xhr.status:0));return;}
+            if(xhr.status<200||xhr.status>=300){finish(transferError(data.error||'HTTP '+xhr.status,xhr.status));return;}finish(null,data);};
+        xhr.onerror=()=>finish(transferError('通信応答なし'));
+        xhr.ontimeout=()=>finish(transferError('応答待ち時間超過'));
+        xhr.onabort=()=>finish(new DOMException('中断しました','AbortError'));
+        signal?.addEventListener('abort',abort,{once:true});
+        try{xhr.send(body);}catch(e){finish(transferError('送信開始に失敗：'+e.message));}
+    });
+}
+function uploadJson(path,data,signal,timeout){return uploadRequest(path,JSON.stringify(data),{'Content-Type':'application/json'},signal,timeout);}
+async function delayRetry(attempt,phase,offset,error){
+    cancelled();$('transferStatus').textContent=phase+' ／ '+bytes(offset)+' 保存済み ／ 自動再試行 '+attempt+'/6：'+error.message;
+    await new Promise(r=>setTimeout(r,Math.min(12000,500*2**(attempt-1))));cancelled();
 }
 async function sendOne(file,folder,index,total){
     if(file.size<1||file.size>sendInfo.maxFile)throw Error(file.name+' は1GB以下のファイルにしてください。');
@@ -168,52 +188,45 @@ async function sendOne(file,folder,index,total){
     const key=sessionKey(folder,file,fingerprint),pending=(sendInfo.pending||[]).find(p=>p.folder===folder&&p.name===file.name&&p.size===file.size&&p.fingerprint===fingerprint);
     const id=pending?pending.id:remembered(key)||newUploadId();remember(key,id);
     const descriptor={id,folder,name:file.name,size:file.size,fingerprint};
-    const begin=()=>post('/api/upload/begin',descriptor,controller.signal);
-    function checked(r){
-        if(r.id!==id||!Number.isSafeInteger(r.offset)||r.offset<0||r.offset>file.size||typeof r.done!=='boolean'||(r.done&&r.offset!==file.size)){const e=Error('送信状態を確認できません');e.retryable=true;throw e;}return r;
-    }
-    let result;
-    for(let attempt=0;;attempt++){
-        cancelled();try{result=checked(await begin());break;}catch(e){if(!e.retryable||attempt>=4)throw e;await backoff(attempt+1);}
-    }
-    let offset=result.offset;const startAt=offset,started=Date.now();progress(file,offset,startAt,started,index,total);
+    const signal=controller.signal;
+    function checked(r){if(!r||r.id!==id||!Number.isSafeInteger(r.offset)||r.offset<0||r.offset>file.size||typeof r.done!=='boolean'||(r.done&&r.offset!==file.size))throw transferError('保存位置の応答が不正です');return r;}
+    const begin=async()=>checked(await uploadJson('/api/upload/begin',descriptor,signal));
+    const status=async()=>checked(await uploadJson('/api/upload/status',{id},signal));
+    async function recover(fn,phase,offset){for(let attempt=0;;attempt++){cancelled();try{return await fn();}catch(e){if(e.name==='AbortError'||!e.retryable||attempt>=6)throw e;await delayRetry(attempt+1,phase,offset,e);}}}
+    let result=await recover(begin,'送信準備',0),offset=result.offset;
+    const startAt=offset,started=Date.now();progress(file,offset,startAt,started,index,total);
+    const maxChunk=Math.min(Number(sendInfo.chunk)||4194304,4194304);let unit=maxChunk;
     while(!result.done&&offset<file.size){
-        cancelled();const end=Math.min(offset+sendInfo.chunk,file.size),part=file.slice(offset,end);let next=null,lastError;
-        for(let attempt=0;attempt<=4;attempt++){
-            cancelled();
+        let advanced=false;
+        for(let attempt=0;attempt<=6&&!advanced;attempt++){
+            cancelled();const end=Math.min(offset+unit,file.size);
+            $('transferStatus').textContent=(index+1)+'/'+total+' '+file.name+' ／ '+bytes(offset)+' → '+bytes(end)+' 送信中';
+            let error;
             try{
-                next=checked(await requestJson('/api/upload/chunk',{method:'POST',headers:{'Content-Type':'application/octet-stream','X-Nasca-Request':'1','X-Nasca-Upload':id,'X-Nasca-Offset':String(offset)},body:part,signal:controller.signal}));
-                if(next.offset!==end&&!next.done){const e=Error('送信位置が一致しません');e.retryable=true;throw e;}break;
+                const body=await file.slice(offset,end).arrayBuffer();cancelled();
+                if(body.byteLength!==end-offset)throw Error('元動画の読み込みサイズが不正です');
+                result=checked(await uploadRequest('/api/upload/chunk',body,{'Content-Type':'application/octet-stream','X-Nasca-Upload':id,'X-Nasca-Offset':String(offset)},signal));
+                if(result.offset!==end&&!result.done)throw transferError('保存位置の確認が必要です');
             }catch(e){
-                next=null;lastError=e;if(!retryable(e))throw e;
-                // Never blindly append again: recover the server's durable position first.
-                for(let check=1;check<=4;check++){
-                    await backoff(check);
-                    try{
-                        const state=checked(await begin());
-                        if(state.done||state.offset===end){next=state;break;}
-                        if(state.offset!==offset)throw Error('保存位置が予期しない値です。送信を中断しました。');
-                        break;
-                    }catch(statusError){
-                        if(!statusError.retryable||check===4)throw statusError;
-                    }
+                if(e.name==='AbortError')throw e;error=e;
+                // Query status even after an unexpected HTTP error: the data may already be durable.
+                result=await recover(status,'保存位置を再確認',offset);
+                if(result.offset!==offset&&result.offset!==end&&!result.done)throw Error('保存位置が予期しない値です：'+bytes(result.offset));
+                if(result.offset===offset&&!result.done){
+                    if(!error.retryable||attempt===6)throw Error('送信 '+bytes(offset)+'：'+error.message);
+                    if(attempt>=1&&!['503','507'].includes(String(error.status)))unit=Math.max(262144,Math.floor(unit/2));
+                    await delayRetry(attempt+1,'送信再開',offset,error);continue;
                 }
-                if(next)break;
             }
+            offset=result.offset;advanced=true;progress(file,offset,startAt,started,index,total);
+            await new Promise(r=>setTimeout(r,0));
         }
-        if(!next)throw lastError||Error('通信を再開できませんでした');
-        result=next;offset=result.offset;progress(file,offset,startAt,started,index,total);
+        if(!advanced)throw Error('送信が進みません：'+bytes(offset));
     }
     cancelled();$('transferStatus').textContent='保存データを検証中：'+file.name;
     if(!result.done){
-        for(let attempt=0;;attempt++){
-            try{result=checked(await post('/api/upload/finish',{id},controller.signal));break;}
-            catch(e){
-                if(!e.retryable||attempt>=4)throw e;
-                await backoff(attempt+1);result=checked(await begin());if(result.done)break;
-                if(result.offset!==file.size)throw Error('保存位置が一致しません。');
-            }
-        }
+        result=await recover(async()=>{try{return checked(await uploadJson('/api/upload/finish',{id},signal,600000));}
+            catch(e){if(e.name==='AbortError')throw e;const state=await status();if(state.done)return state;if(state.offset!==file.size)throw Error('保存位置が一致しません');throw e;}},'最終検証',offset);
     }
     if(!result.done)throw Error('保存完了を確認できません。再試行してください。');
     remember(key,null);
