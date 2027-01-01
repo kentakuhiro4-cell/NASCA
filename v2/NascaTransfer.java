@@ -189,14 +189,13 @@ final class NascaTransfer {
         long current=p.getLong("offset"),size=p.getLong("size");
         if(data.length<=0||data.length>MAX_CHUNK||offset!=current||offset+data.length>size||p.has("finalName"))throw new Failure(409,"送信位置が一致しません。送信を再開してください");
         space(data.length);Uri u=stage(p);
-        try(ParcelFileDescriptor fd=cr.openFileDescriptor(u,"rw")){
-            if(fd==null)throw new IOException("ファイルを開けません");
-            try(FileOutputStream stream=new FileOutputStream(fd.getFileDescriptor())){
-                FileChannel ch=stream.getChannel();if(ch.size()<current)throw new IOException("一時ファイルのサイズが不正です");
-                ch.truncate(current);ch.position(current);
-                try{stream.write(data);stream.flush();ch.force(true);p.put("offset",current+data.length);save(p);}
-                catch(Exception e){ch.truncate(current);ch.force(true);throw e;}
-            }
+        ParcelFileDescriptor fd=cr.openFileDescriptor(u,"rw");
+        if(fd==null)throw new IOException("ファイルを開けません");
+        try(ParcelFileDescriptor.AutoCloseOutputStream stream=new ParcelFileDescriptor.AutoCloseOutputStream(fd)){
+            FileChannel ch=stream.getChannel();if(ch.size()<current)throw new IOException("一時ファイルのサイズが不正です");
+            ch.truncate(current);ch.position(current);
+            try{stream.write(data);stream.flush();ch.force(true);p.put("offset",current+data.length);save(p);}
+            catch(Exception e){ch.truncate(current);ch.force(true);throw e;}
         }
         return response(p);
     }
