@@ -1,0 +1,137 @@
+ private static void json(OutputStream out,int code,JSONObject data,boolean head)throws Exception{reply(out,code,"application/json; charset=utf-8",data.toString().getBytes(StandardCharsets.UTF_8),head,null);}
+ private static byte[] body(InputStream in,Map<String,String> h,int max)throws Exception{
+     if(h.containsKey("transfer-encoding"))throw new NascaTransfer.Failure(400,"Transfer-Encoding is not supported");
+     long n;try{n=Long.parseLong(h.getOrDefault("content-length","-1"));}catch(Exception e){n=-1;}
+     if(n<0||n>max)throw new NascaTransfer.Failure(413,"送信サイズが上限を超えています");
+     byte[] bytes=new byte[(int)n];int at=0;while(at<bytes.length){int r=in.read(bytes,at,bytes.length-at);if(r<0)throw new EOFException();at+=r;}return bytes;
+ }
+ private void writeRequest(String path,String user,InputStream in,OutputStream out,Map<String,String> h)throws Exception{
+     if(!"1".equals(h.get("x-nasca-request"))||!("http://"+h.get("host")).equals(h.get("origin"))||(h.containsKey("sec-fetch-site")&&!"same-origin".equals(h.get("sec-fetch-site")))){
+         json(out,403,new JSONObject().put("error","同じNASCA画面から操作してください"),false);return;
+     }
+     try{
+         JSONObject result;
+         if(path.equals("/api/upload/chunk")){
+             long offset;try{offset=Long.parseLong(h.getOrDefault("x-nasca-offset","-1"));}catch(Exception e){throw new NascaTransfer.Failure(400,"送信位置が不正です");}
+             result=transfer.chunk(h.getOrDefault("x-nasca-upload",""),user,offset,body(in,h,NascaTransfer.MAX_CHUNK));
+         }else{
+             JSONObject req;try{req=new JSONObject(new String(body(in,h,16384),StandardCharsets.UTF_8));}catch(JSONException e){throw new NascaTransfer.Failure(400,"入力内容が不正です");}
+             switch(path){
+                 case "/api/folder/create":result=transfer.createFolder(req);requestScan();break;
+                 case "/api/upload/begin":result=transfer.begin(req,user);break;
+                 case "/api/upload/finish":result=transfer.finish(req.optString("id",""),user);requestScan();break;
+                 case "/api/upload/discard":result=transfer.discard(req.optString("id",""),user);break;
+                 default:throw new NascaTransfer.Failure(404,"操作がありません");
+             }
+         }
+         json(out,200,result,false);
+     }catch(NascaTransfer.Failure e){json(out,e.code,new JSONObject().put("error",e.getMessage()),false);}
+     catch(EOFException e){throw e;}
+     catch(Exception e){json(out,503,new JSONObject().put("error","保存処理に失敗しました。端末・受信先を確認して再試行してください"),false);}
+ }
+ private JSONArray folderList(List<Media> snapshot)throws JSONException{
+     Map<String,Integer> counts=new HashMap<>();Map<String,String> cover=new HashMap<>();
+     Set<String> names=new TreeSet<>(indexedFolders);
+     for(Media m:snapshot){names.add(m.folder);counts.put(m.folder,counts.getOrDefault(m.folder,0)+1);if(!cover.containsKey(m.folder))cover.put(m.folder,m.id);}
+     JSONArray a=new JSONArray();
+     for(String n:names)a.put(new JSONObject().put("id",hash(n)).put("name",n).put("count",counts.getOrDefault(n,0)).put("cover",cover.getOrDefault(n,"")));
+     return a;
+ }
+ private String folderFor(String id){
+     for(String name:indexedFolders)if(hash(name).equals(id))return name;
+     for(Media m:items)if(hash(m.folder).equals(id))return m.folder;
+     return null;
+ }
+ private static String zipComponent(String s){
+     StringBuilder b=new StringBuilder();
+     for(int i=0;i<s.length();i++){char c=s.charAt(i);b.append(c<32||c==127||"/\\:*?\"<>|".indexOf(c)>=0?'_':c);}
+     String n=b.toString().trim();if(n.isEmpty()||n.equals(".")||n.equals(".."))return "_";return n;
+ }
+ private static String zipPath(String folder,Media m){
+     String relative=m.folder.equals(folder)?"":m.folder.substring(folder.length()+1);
+     StringBuilder b=new StringBuilder();if(!relative.isEmpty())for(String p:relative.split("/"))b.append(zipComponent(p)).append('/');
+     return b.append(zipComponent(m.name)).toString();
+ }
+ private static class ChunkStream extends OutputStream {
+     final OutputStream out;ChunkStream(OutputStream out){this.out=out;}
+     @Override public void write(int v)throws IOException{byte[] b={(byte)v};write(b,0,1);}
+     @Override public void write(byte[] b,int off,int len)throws IOException{if(len==0)return;out.write((Integer.toHexString(len)+"\r\n").getBytes(StandardCharsets.US_ASCII));out.write(b,off,len);out.write("\r\n".getBytes(StandardCharsets.US_ASCII));}
+     @Override public void flush()throws IOException{out.flush();}
+     @Override public void close()throws IOException{flush();}
+     void end()throws IOException{out.write("0\r\n\r\n".getBytes(StandardCharsets.US_ASCII));out.flush();}
+ }
+ private void zipFolder(OutputStream out,String id,boolean head)throws Exception{
+     String folder=folderFor(id);
+     if(folder==null){reply(out,404,"text/plain",new byte[0],head,null);return;}
+     if(NascaSecurity.hot(this)||!zipSlot.tryAcquire()){reply(out,503,"text/plain; charset=utf-8","端末が処理中または高温です".getBytes(StandardCharsets.UTF_8),head,"Retry-After: 30\r\n");return;}
+     try{
+         String title=folder.substring(folder.lastIndexOf('/')+1)+".zip";
+         String h="HTTP/1.1 200 OK\r\nContent-Type: application/zip\r\nTransfer-Encoding: chunked\r\nConnection: close\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nContent-Disposition: attachment; filename*=UTF-8''"+Uri.encode(title)+"\r\n\r\n";
+         out.write(h.getBytes(StandardCharsets.US_ASCII));out.flush();if(head)return;
+         ChunkStream chunks=new ChunkStream(out);
+         java.util.zip.ZipOutputStream z=new java.util.zip.ZipOutputStream(new BufferedOutputStream(chunks,65536));
+         z.setLevel(0);Set<String> used=new HashSet<>();byte[] b=new byte[65536];int counter=0;
+         try{
+             List<Media> snapshot=items;
+             for(Media m:snapshot){
+                 if(!m.folder.equals(folder)&&!m.folder.startsWith(folder+"/"))continue;
+                 if(stopping||NascaSecurity.hot(this))throw new IOException("thermal");
+                 String name=zipPath(folder,m),base=name;int n=2;while(!used.add(name.toLowerCase(Locale.ROOT)))name=base+"-"+(n++);
+                 java.util.zip.ZipEntry entry=new java.util.zip.ZipEntry(name);if(m.date>0)entry.setTime(m.date);
+                 try(InputStream in=getContentResolver().openInputStream(m.uri)){
+                     if(in==null)throw new IOException("missing file");z.putNextEntry(entry);int r;while((r=in.read(b))!=-1){if(r==0)continue;z.write(b,0,r);if(++counter%256==0&&(stopping||NascaSecurity.hot(this)))throw new IOException("thermal");}z.closeEntry();
+                 }
+             }
+             z.finish();z.close();chunks.end();
+         }catch(Exception e){try{z.close();}catch(Exception ignored){}throw e;}
+     }finally{zipSlot.release();}
+ }
+ private void serve(Socket socket){
+     active.incrementAndGet();lastUse=System.currentTimeMillis();PowerManager.WakeLock work=workLock("request",15*60*1000L);
+     try(Socket s=socket){
+         BufferedInputStream in=new BufferedInputStream(s.getInputStream());BufferedOutputStream out=new BufferedOutputStream(s.getOutputStream());
+         String first=line(in,4096);if(first==null)return;
+         String[] a=first.split(" ");if(a.length!=3||!a[1].startsWith("/")||!a[2].equals("HTTP/1.1")){reply(out,400,"text/plain",new byte[0],false,null);return;}
+         Map<String,String> h=new HashMap<>();int total=0;boolean ended=false;
+         for(int i=0;i<80;i++){
+             String l=line(in,8192);if(l==null)return;if(l.isEmpty()){ended=true;break;}total+=l.length();if(total>32768)return;
+             int ix=l.indexOf(':');if(ix<=0)return;String key=l.substring(0,ix).toLowerCase(Locale.ROOT);if(!key.matches("[a-z0-9-]+")||h.containsKey(key))return;h.put(key,l.substring(ix+1).trim());
+         }
+         if(!ended||!NascaSecurity.secureSocket(this,s,h.get("host"))||h.containsKey("transfer-encoding"))return;
+         boolean head=a[0].equals("HEAD"),post=a[0].equals("POST");
+         if(!head&&!post&&!a[0].equals("GET")){reply(out,405,"text/plain",new byte[0],false,"Allow: GET, HEAD, POST\r\n");return;}
+         String user=security.auth(s.getInetAddress().getHostAddress(),h.get("authorization"));
+         if(user==null){reply(out,401,"text/plain; charset=utf-8","ログインしてください".getBytes(StandardCharsets.UTF_8),head,"WWW-Authenticate: Basic realm=\"NASCA v2\"\r\n");return;}
+         String path=a[1].split("\\?",2)[0];
+         if(post){writeRequest(path,user,in,out,h);return;}
+         if(h.containsKey("content-length")&&!h.get("content-length").equals("0"))return;
+         if(path.equals("/")||path.equals("/index.html")){reply(out,200,"text/html; charset=utf-8",html,head,null);return;}
+         if(path.equals("/api/status")||path.equals("/api/list")){
+             if(scanNeeded&&!indexing&&!NascaSecurity.hot(this))scan();
+             List<Media> snapshot=items;JSONObject o=new JSONObject().put("indexing",indexing).put("errors",errors).put("state",displayState()).put("hot",NascaSecurity.hot(this));
+             if(path.equals("/api/list")){JSONArray arr=new JSONArray();for(Media m:snapshot)arr.put(m.json());o.put("items",arr).put("folders",folderList(snapshot));}
+             else o.put("count",snapshot.size());
+             json(out,200,o,head);return;
+         }
+         if(path.equals("/api/write/info")){
+             try{json(out,200,transfer.info(user),head);}catch(Exception e){json(out,503,new JSONObject().put("error","受信先を確認してください"),head);}return;
+         }
+         String[] parts=path.split("/");if(parts.length!=3||!parts[2].matches("[a-f0-9]{64}")){reply(out,404,"text/plain",new byte[0],head,null);return;}
+         if(parts[1].equals("zip")){zipFolder(out,parts[2],head);return;}
+         Media m=byId.get(parts[2]);if(m==null){reply(out,404,"text/plain",new byte[0],head,null);return;}
+         switch(parts[1]){
+             case "thumb":case "preview":
+                 boolean preview=parts[1].equals("preview");
+                 if(preview&&m.video){reply(out,404,"text/plain",new byte[0],head,null);return;}
+                 if(!imageSlots.tryAcquire(12,TimeUnit.SECONDS)){reply(out,503,"text/plain",new byte[0],head,"Retry-After: 2\r\n");return;}
+                 try{
+                     File f=picture(m,preview);
+                     if(f==null){reply(out,NascaSecurity.hot(this)?503:415,"text/plain",new byte[0],head,null);}
+                     else try(InputStream stream=new FileInputStream(f)){headers(out,200,"image/jpeg",f.length(),"Cache-Control: private, max-age=3600\r\n");if(!head)copy(stream,out,f.length());out.flush();}
+                 }finally{imageSlots.release();}
+                 break;
+             case "media":case "download":original(out,m,h.get("range"),head,parts[1].equals("download"));break;
+             default:reply(out,404,"text/plain",new byte[0],head,null);
+         }
+     }catch(Exception ignored){}finally{release(work);active.decrementAndGet();lastUse=System.currentTimeMillis();sockets.remove(socket);}
+ }
