@@ -13,6 +13,9 @@ items=[{"id":PHOTO,"name":"sample.png","folder":folders[0]["name"],"video":False
 sessions={}
 chunk_offsets=[]
 fail_once=True
+lost_reply=True
+finish_lost=True
+refresh_count=0
 lock=threading.Lock()
 UNIT=4*1024*1024
 class H(BaseHTTPRequestHandler):
@@ -23,7 +26,9 @@ class H(BaseHTTPRequestHandler):
         try:self.wfile.write(raw)
         except (BrokenPipeError,ConnectionResetError):pass
     def do_GET(self):
+        global refresh_count
         path=urlsplit(self.path).path
+        if self.path=="/api/list?refresh=1":refresh_count+=1
         if path=="/":self.out(HTML,kind="text/html; charset=utf-8")
         elif path=="/api/list":self.out({"items":items,"folders":folders,"indexing":False,"errors":0})
         elif path=="/api/write/info":
@@ -33,7 +38,7 @@ class H(BaseHTTPRequestHandler):
         elif path.startswith(("/thumb/","/preview/","/media/")):self.out(IMG,kind="image/png")
         else:self.out({"error":"not found"},404)
     def do_POST(self):
-        global fail_once
+        global fail_once,lost_reply,finish_lost
         path=urlsplit(self.path).path;raw=self.rfile.read(int(self.headers.get("Content-Length","0")))
         if self.headers.get("X-Nasca-Request")!="1":self.out({"error":"missing header"},403);return
         with lock:
@@ -52,10 +57,15 @@ class H(BaseHTTPRequestHandler):
                     fail_once=False;self.out({"error":"テスト用通信中断"},503);return
                 assert s["offset"]==offset
                 s["data"]+=raw;s["offset"]+=len(raw)
+                if offset==0 and lost_reply:
+                    lost_reply=False;self.out(b"{",200,"application/json; charset=utf-8");return
                 self.out({"id":s["id"],"offset":s["offset"],"done":False,"name":s["name"]})
             elif path=="/api/upload/finish":
                 s=sessions[json.loads(raw)["id"]];assert hashlib.sha256(s["data"]).hexdigest()==s["fingerprint"];assert len(s["data"])==s["size"]
-                s["done"]=True;self.out({"id":s["id"],"offset":s["offset"],"done":True,"name":s["name"]})
+                s["done"]=True
+                if finish_lost:
+                    finish_lost=False;self.out(b"{",200,"application/json; charset=utf-8");return
+                self.out({"id":s["id"],"offset":s["offset"],"done":True,"name":s["name"]})
             else:self.out({"error":"unknown"},404)
 
 srv=ThreadingHTTPServer(("127.0.0.1",0),H)
@@ -82,17 +92,24 @@ with sync_playwright() as p:
     page.wait_for_function("document.getElementById('sendFolder').value==='"+NEW+"'")
     page.locator("#sendFiles").set_input_files({"name":"trip.png","mimeType":"image/png","buffer":sample})
     page.locator("#startSend").click()
-    page.wait_for_function("document.getElementById('sendMessage').textContent.includes('テスト用通信中断')",timeout=120000)
-    page.wait_for_function("!document.getElementById('startSend').disabled")
-    assert len(sessions)==1
-    page.locator("#startSend").click()
     page.wait_for_function("document.getElementById('sendMessage').textContent.includes('1件の保存が完了')",timeout=120000)
     assert len(sessions)==1 and list(sessions.values())[0]["done"]
     assert chunk_offsets==[0,UNIT,UNIT],chunk_offsets
     assert bytes(list(sessions.values())[0]["data"])==sample
     assert not errs,errs
     page.locator("#navView").click();page.wait_for_selector(".tile")
+    page.evaluate("window.scrollTo(0,0)")
+    page.evaluate("""() => {
+      const el=document.querySelector('main.main');
+      const fire=(type,y)=>{const t=new Touch({identifier:1,target:el,clientX:60,clientY:y});el.dispatchEvent(new TouchEvent(type,{bubbles:true,cancelable:true,touches:type==='touchend'?[]:[t],changedTouches:[t]}));};
+      fire('touchstart',140);fire('touchmove',240);fire('touchend',240);
+    }""")
+    page.wait_for_function("document.getElementById('pullRefresh').hidden")
+    assert refresh_count==1,refresh_count
+    page.locator("#reload").click()
+    page.wait_for_function("document.getElementById('pullRefresh').hidden")
+    assert refresh_count==2,refresh_count
     page.screenshot(path="NASCA-v2-browser-test.png")
     browser.close()
 srv.shutdown()
-print("PASS: viewer header, folder list, share-link opening, ZIP link, sender detail, create folder, interrupted upload resume, exact SHA-256 and original bytes (synthetic HTTP mock only)")
+print("PASS: viewer header, folder list, share-link opening, ZIP link, sender detail, create folder, automatic recovery from committed-but-malformed replies and temporary failure, pull-to-refresh and button refresh, exact SHA-256 and original bytes (synthetic HTTP mock only)")
