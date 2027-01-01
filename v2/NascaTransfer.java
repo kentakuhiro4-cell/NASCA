@@ -152,7 +152,7 @@ final class NascaTransfer {
         requireEnabled();temperature();
         String id=id(req),name=req.optString("name",""),folder=req.optString("folder",""),fingerprint=req.optString("fingerprint","");
         long size=req.optLong("size",-1);String mt=mime(name);
-        if(!validName(name)||mt.isEmpty()||size<=0||size>MAX_FILE||!fingerprint.matches("[a-f0-9]{8,64}"))throw new Failure(400,"対応する写真・動画（1GB以下）を選択してください");
+        if(!validName(name)||mt.isEmpty()||size<=0||size>MAX_FILE||!fingerprint.matches("[a-f0-9]{64}"))throw new Failure(400,"対応する写真・動画（1GB以下）を選択してください");
         Folder f=getFolder(folder);
         JSONObject old=get(id);
         if(old!=null){
@@ -268,6 +268,7 @@ final class NascaTransfer {
             return complete(p,renamed,sha,displayName(renamed));
         }
         Uri temp=stage(p);String sha=digest(temp,size,mt);
+        if(!sha.equals(p.getString("fingerprint")))throw new Failure(409,"元ファイルとの照合に失敗しました。未完了の送信を破棄して再送してください");
         // Only deduplicate files previously received into this same folder.
         for(Map.Entry<String,Uri> entry:list.entrySet()){
             if(entry.getKey().startsWith("."))continue;
