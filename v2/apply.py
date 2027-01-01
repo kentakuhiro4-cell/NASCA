@@ -65,7 +65,7 @@ s=sub(s,"for(let el of document.querySelectorAll('[data-type]'))el.onclick=", (o
 s=sub(s,"if(json.indexing){$('status').textContent=", "if(json.hot){$('status').textContent='端末が高温のため一部処理を停止しています。';}if(json.indexing){$('status').textContent=")
 s=sub(s,"x.folder===f", "(x.folder===f||x.folder.startsWith(f+'/'))")
 s=sub(s,"async function load(){","async function load(refresh=false){")
-s=sub(s,"fetch('/api/list',{cache:'no-store'})","fetch(refresh===true?'/api/list?refresh=1':'/api/list',{cache:'no-store'})")
+s=sub(s,"fetch('/api/list',{cache:'no-store'})","fetch(refresh===true?'/api/list?refresh=1':'/api/list',{cache:'no-store',headers:refresh===true?{'X-Nasca-Request':'1'}:{}})")
 s=sub(s,"$('reload').onclick=load","$('reload').onclick=()=>refreshViewer()")
 s=sub(s,'viewport-fit=cover','viewport-fit=auto')
 save(p,s)
