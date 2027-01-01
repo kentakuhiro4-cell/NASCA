@@ -3,31 +3,25 @@ on:
   workflow_dispatch:
   push:
     branches: [main, master]
-    paths: ['NASCA_GitHub_ready.zip', '.github/workflows/build.yml']
+    paths: ['NASCA_GitHub_ready.zip', '.github/workflows/build.yml', 'v2/**']
 permissions:
   contents: read
+concurrency:
+  group: nasca-build
+  cancel-in-progress: true
 jobs:
   build:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-      - name: Extract prepared Android source
+      - name: Extract original Android source and apply v2 overlays
         run: |
           unzip -t NASCA_GitHub_ready.zip
           mkdir -p source
           unzip -q NASCA_GitHub_ready.zip -d source
-          test -f source/app/build.gradle
-      - name: Apply source compilation fix
-        run: |
-          python3 - <<'PY'
-          from pathlib import Path
-          p = Path('source/app/src/main/java/jp/familyalbum/nas/MainActivity.java')
-          s = p.read_text(encoding='utf-8')
-          old = 'stable.setOnCheckedChangeListener((b,on)->'
-          new = 'stable.setOnCheckedChangeListener((buttonView,on)->'
-          assert s.count(old) == 1, 'Expected exactly one matching listener'
-          p.write_text(s.replace(old, new), encoding='utf-8')
-          PY
+          python3 v2/apply.py
+      - name: Verify viewer script and SHA-256
+        run: node v2/test_web.js
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -48,15 +42,36 @@ jobs:
           gradle-version: '8.9'
       - run: gradle --no-daemon :app:assembleDebug
         working-directory: source
-      - run: cp source/app/build/outputs/apk/debug/app-debug.apk NASCA.apk
+      - run: cp source/app/build/outputs/apk/debug/app-debug.apk NASCA-v0.2.0-test.apk
       - name: Verify APK signature and generate checksum
         run: |
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs NASCA.apk
-          sha256sum NASCA.apk > NASCA.apk.sha256
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs NASCA-v0.2.0-test.apk
+          sha256sum NASCA-v0.2.0-test.apk > NASCA-v0.2.0-test.apk.sha256
       - uses: actions/upload-artifact@v4
         with:
-          name: NASCA-test-APK
+          name: NASCA-v0.2.0-test
           path: |
-            NASCA.apk
-            NASCA.apk.sha256
+            NASCA-v0.2.0-test.apk
+            NASCA-v0.2.0-test.apk.sha256
+          if-no-files-found: error
+  browser-test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          mkdir -p source
+          unzip -q NASCA_GitHub_ready.zip -d source
+          python3 v2/apply.py
+          node v2/test_web.js
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: |
+          pip install playwright==1.51.0
+          if ! command -v google-chrome && ! command -v chromium && ! command -v chromium-browser; then python -m playwright install --with-deps chromium; fi
+          python v2/test_browser.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: NASCA-v2-browser-test
+          path: NASCA-v2-browser-test.png
           if-no-files-found: error
