@@ -242,12 +242,12 @@ async function refreshViewer(){
     pullBusy=true;pullIndicator.hidden=false;pullIndicator.style.height='42px';pullIndicator.textContent='更新中…';
     try{await load(true);}finally{pullBusy=false;resetPull();}
 }
-viewPage.addEventListener('touchstart',e=>{
+document.addEventListener('touchstart',e=>{
     resetPull();
-    if(pullBusy||!viewer.hidden||viewPage.hidden||window.scrollY>1||e.touches.length!==1||e.target.closest('button,select,input,a'))return;
+    if(pullBusy||!viewer.hidden||viewPage.hidden||window.scrollY>1||e.touches.length!==1||!(viewPage.contains(e.target)||e.target.closest('header'))||e.target.closest('select,input,a,button:not(.tile):not(.folderOpen)'))return;
     pullStart={x:e.touches[0].clientX,y:e.touches[0].clientY};
 },{passive:true});
-viewPage.addEventListener('touchmove',e=>{
+document.addEventListener('touchmove',e=>{
     if(!pullStart||e.touches.length!==1){resetPull();return;}
     const dy=e.touches[0].clientY-pullStart.y,dx=e.touches[0].clientX-pullStart.x;
     if(dy<0||Math.abs(dx)>Math.max(16,dy)||window.scrollY>1){resetPull();return;}
@@ -256,5 +256,5 @@ viewPage.addEventListener('touchmove',e=>{
     pullDistance=dy;pullIndicator.hidden=false;pullIndicator.style.height=Math.min(60,dy*.5)+'px';
     pullIndicator.textContent=dy>=82?'指を離して更新':'↓ 引っ張って更新';
 },{passive:false});
-viewPage.addEventListener('touchend',()=>{const trigger=pullDistance>=82;resetPull();if(trigger)refreshViewer();},{passive:true});
-viewPage.addEventListener('touchcancel',resetPull,{passive:true});
+document.addEventListener('touchend',()=>{const trigger=pullDistance>=82;resetPull();if(trigger)refreshViewer();},{passive:true});
+document.addEventListener('touchcancel',resetPull,{passive:true});
