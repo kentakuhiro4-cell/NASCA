@@ -156,7 +156,11 @@ async function requestJson(path,options={}){
     }finally{clearTimeout(timer);parent?.removeEventListener('abort',relay);}
 }
 function post(path,data,signal){return requestJson(path,{method:'POST',headers:{'Content-Type':'application/json','X-Nasca-Request':'1'},body:JSON.stringify(data),signal});}
+function updateSendReady(){ $('startSend').disabled=sending||!sendInfo?.enabled||!$('sendFolder').value||!$('sendFiles').files.length; $('chooseFiles').disabled=sending||!sendInfo?.enabled; }
+$('sendFolder').addEventListener('change',updateSendReady);
+$('chooseFiles').onclick=()=>$('sendFiles').click();
 function renderPending(){
+    document.querySelector('.pendingSection').hidden=!sendInfo?.pending?.length;
     $('pendingRows').replaceChildren();
     if(!sendInfo||!sendInfo.pending||!sendInfo.pending.length){const p=document.createElement('p');p.className='muted';p.textContent='未完了の送信はありません。';$('pendingRows').append(p);return;}
     for(const item of sendInfo.pending){
@@ -173,10 +177,10 @@ async function loadSendInfo(){
         sendInfo=await requestJson('/api/write/info');$('sendUser').textContent='送信者：'+sendInfo.user;
         const previous=$('sendFolder').value;options($('sendFolder'),sendInfo.folders.map(x=>x.id),'選択してください',id=>sendInfo.folders.find(x=>x.id===id).name);
         if([...$('sendFolder').options].some(o=>o.value===previous))$('sendFolder').value=previous;
-        $('startSend').disabled=sending||!sendInfo.enabled;$('makeFolder').disabled=sending||!sendInfo.enabled;
+        updateSendReady();$('makeFolder').disabled=sending||!sendInfo.enabled;
         if(!sendInfo.enabled)$('sendMessage').textContent='古いスマホの「フォルダ」タブでNASCAの受信先を設定してください。';
         renderPending();
-    }catch(e){$('startSend').disabled=true;$('makeFolder').disabled=true;$('sendMessage').textContent=e.message;}
+    }catch(e){$('startSend').disabled=true;$('chooseFiles').disabled=true;$('makeFolder').disabled=true;$('sendMessage').textContent=e.message;}
 }
 function navigate(send){
     if(sending&&!send){alert('送信中はこの画面を開いておいてください。中断してから移動できます。');return;}
@@ -188,10 +192,10 @@ function navigate(send){
 $('navView').onclick=()=>navigate(false);$('navSend').onclick=()=>navigate(true);
 $('makeFolder').onclick=async()=>{
     const name=prompt('新しいフォルダ名（例：家族旅行）');if(!name)return;
-    try{const folder=await post('/api/folder/create',{name:name.trim()});await loadSendInfo();$('sendFolder').value=folder.id;$('sendMessage').textContent='フォルダを作成しました。';}catch(e){$('sendMessage').textContent=e.message;}
+    try{const folder=await post('/api/folder/create',{name:name.trim()});await loadSendInfo();$('sendFolder').value=folder.id;syncControls();updateSendReady();$('sendMessage').textContent='フォルダを作成しました。';}catch(e){$('sendMessage').textContent=e.message;}
 };
 $('sendFiles').onchange=()=>{
-    $('selectedFiles').replaceChildren();
+    updateSendReady();$('selectedFiles').replaceChildren();
     for(const f of $('sendFiles').files){const row=document.createElement('div');row.className='sendRow';const name=document.createElement('span');name.textContent=f.name;const size=document.createElement('small');size.textContent=bytes(f.size);row.append(name,size);$('selectedFiles').append(row);}
 };
 // Incremental SHA-256, using the standard FIPS 180-4 constants.
@@ -325,7 +329,7 @@ $('startSend').onclick=async()=>{
     const folder=$('sendFolder').value,files=Array.from($('sendFiles').files);
     if(!folder||!files.length){$('sendMessage').textContent='保存先と写真・動画を選択してください。';return;}
     sending=true;stopSending=false;controller=new AbortController();$('transferBox').hidden=false;
-    $('sendMessage').textContent='送信が終わるまで画面を開いておいてください。';$('startSend').disabled=true;$('pauseSend').disabled=false;$('makeFolder').disabled=true;$('sendFolder').disabled=true;$('sendFiles').disabled=true;renderPending();
+    $('sendMessage').textContent='送信が終わるまで画面を開いておいてください。';$('startSend').disabled=true;$('pauseSend').disabled=false;$('makeFolder').disabled=true;$('sendFolder').disabled=true;$('sendFiles').disabled=true;updateSendReady();renderPending();
     let count=0;
     try{for(let i=0;i<files.length;i++){cancelled();await sendOne(files[i],folder,i,files.length);count++;} $('sendMessage').textContent=count+'件の保存が完了しました。';$('sendFiles').value='';$('selectedFiles').replaceChildren();$('transferStatus').textContent='完了';}
     catch(e){$('sendMessage').textContent=(e.name==='AbortError'?'中断しました。保存済みの位置から再開できます。':e.message+' 同じファイルを選んで再試行できます。')+'（'+count+'件完了）';}
