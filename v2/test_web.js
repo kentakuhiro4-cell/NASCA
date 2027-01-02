@@ -34,3 +34,9 @@ assert(js.includes('function rebuildFolderTree()')&&js.includes('function parent
 for(const id of ['splash','colorMode'])assert(html.includes('id="'+id+'"'),id);
 assert(html.includes('class="memoryMark"'));
 assert(js.includes('[3,5,10]'));
+
+const manifestXml=fs.readFileSync('source/app/src/main/AndroidManifest.xml','utf8');
+for(const key of ['REQUEST_INSTALL_PACKAGES','NascaUpdater$ApkProvider','NascaUpdater$Daily','MY_PACKAGE_REPLACED'])assert(manifestXml.includes(key),key);
+const updater=fs.readFileSync('source/app/src/main/java/jp/familyalbum/nas/NascaUpdater.java','utf8');
+assert(updater.includes('PIN.equals(signer(p))')&&updater.includes('r.sha.equals(hex(digest.digest()))')&&updater.includes('ACTION_INSTALL_PACKAGE'));
+console.log('PASS: updater permissions, pinned signature, checksum and installer contracts (static only)');

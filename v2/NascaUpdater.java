@@ -92,7 +92,7 @@ public final class NascaUpdater {
         return new Release(code,size,tag,sha,notes,base+"NASCA.apk");
     }
     private static void download(Context c,Release r)throws Exception{
-        File tmp=new File(c.getFilesDir(),"nasca-update.tmp");File dest=apk(c);
+        File tmp=new File(c.getFilesDir(),"nasca-update.tmp.apk");File dest=apk(c);
         HttpsURLConnection h=connect(r.url);
         try{
             if(h.getResponseCode()!=200)throw new IOException("ダウンロードに失敗しました");
@@ -143,7 +143,7 @@ public final class NascaUpdater {
         },"nasca-download").start();
     }
     private void install(){
-        if(!trusted(activity)||!apk(activity).isFile()){message("更新ファイルを再取得してください。");return;}
+        if(!trusted(activity)||!apk(activity).isFile()||pref(activity).getLong("verifiedCode",0)<=safeVersion(activity)){message("更新ファイルを再取得してください。");return;}
         if(!activity.getPackageManager().canRequestPackageInstalls()){
             try{activity.startActivityForResult(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,Uri.parse("package:"+activity.getPackageName())),PERMISSION);}
             catch(Exception e){message("設定からNASCAによるアプリのインストールを許可してください。");}return;
@@ -165,6 +165,7 @@ public final class NascaUpdater {
         if(request==INSTALL){AlbumService.updatePaused=false;restore(activity);return true;}return false;
     }
     private static long safeVersion(Context c){try{return version(current(c));}catch(Exception e){return 0;}}
+    static void restoreAfterReplacement(Context c){if(safeVersion(c)>pref(c).getLong("installFrom",Long.MAX_VALUE))restore(c);}
     static void restore(Context c){
         AlbumService.updatePaused=false;
         if(!pref(c).getBoolean("resumeServer",false))return;
@@ -195,7 +196,7 @@ public final class NascaUpdater {
         @Override public boolean onStopJob(JobParameters p){if(worker!=null)worker.interrupt();return true;}
     }
     public static class Replaced extends BroadcastReceiver {
-        @Override public void onReceive(Context c,Intent i){if(Intent.ACTION_MY_PACKAGE_REPLACED.equals(i.getAction())){pref(c).edit().remove("available").remove("lastCheck").apply();apk(c).delete();schedule(c);restore(c);}}
+        @Override public void onReceive(Context c,Intent i){if(Intent.ACTION_MY_PACKAGE_REPLACED.equals(i.getAction())){pref(c).edit().remove("available").remove("lastCheck").apply();apk(c).delete();schedule(c);restoreAfterReplacement(c);}}
     }
     public static class ApkProvider extends ContentProvider {
         @Override public boolean onCreate(){return true;}

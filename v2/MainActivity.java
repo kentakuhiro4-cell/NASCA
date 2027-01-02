@@ -39,10 +39,10 @@ public class MainActivity extends Activity {
         line(root);
         content=column();content.setPadding(dp(18),dp(12),dp(18),dp(8));root.addView(content,new LinearLayout.LayoutParams(-1,0,1));
         line(root);nav=new LinearLayout(this);nav.setOrientation(0);root.addView(nav,new LinearLayout.LayoutParams(-1,dp(58)));setContentView(root);
-        if(state!=null)tab=state.getInt("tab",0);showTab(tab);updater.start();NascaUpdater.restore(this);
+        if(state!=null)tab=state.getInt("tab",0);showTab(tab);NascaUpdater.restoreAfterReplacement(this);
     }
     @Override protected void onSaveInstanceState(Bundle out){out.putInt("tab",tab);super.onSaveInstanceState(out);}
-    @Override protected void onResume(){super.onResume();handler.removeCallbacks(tick);handler.post(tick);}
+    @Override protected void onResume(){super.onResume();handler.removeCallbacks(tick);handler.post(tick);if(updater!=null)updater.start();}
     @Override protected void onPause(){handler.removeCallbacks(tick);super.onPause();}
     private void showTab(int n){
         tab=n;content.removeAllViews();nav.removeAllViews();status=null;address=null;battery=null;qr=null;toggle=null;lastQr="";

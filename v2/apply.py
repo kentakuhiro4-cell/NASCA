@@ -20,12 +20,14 @@ save(p,s)
 p=src/"app/src/main/AndroidManifest.xml"
 s=p.read_text()
 s=sub(s,'android:label="NASCA"','android:label="NASCA v2"')
-s=sub(s,' <application ', ' <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>\\n <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>\\n <application ')
+s=sub(s,' <application ', ' <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>\n <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>\n <application ')
 s=sub(s,' </application>', ''' <provider android:name=".NascaUpdater$ApkProvider" android:authorities="jp.familyalbum.nas.v2.update" android:exported="false" android:grantUriPermissions="true"/>
  <service android:name=".NascaUpdater$Daily" android:permission="android.permission.BIND_JOB_SERVICE" android:exported="true"/>
  <receiver android:name=".NascaUpdater$Replaced" android:exported="false"><intent-filter><action android:name="android.intent.action.MY_PACKAGE_REPLACED"/></intent-filter></receiver>
  </application>''')
 save(p,s)
+import xml.etree.ElementTree as ET
+ET.parse(p)
 p=java/"AlbumService.java"
 s=p.read_text()
 s=sub(s,"static volatile boolean running=false;", "static volatile boolean running=false; static volatile boolean updatePaused=false; static synchronized boolean pauseForUpdate(Context c){if(updatePaused||active.get()!=0||NascaUpdater.pending(c))return false;updatePaused=true;return true;}")
