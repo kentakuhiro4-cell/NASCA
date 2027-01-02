@@ -23,7 +23,7 @@ public class MainActivity extends Activity {
     private NascaSecurity security;
     private LinearLayout root, content, nav, folderRows;
     private TextView status, address, battery, writeLabel, userList;
-    private Button toggle;
+    private Button toggle; private NascaUpdater updater;
     private ImageView qr;
     private String lastQr="";
     private int tab=0;
@@ -35,11 +35,11 @@ public class MainActivity extends Activity {
         getWindow().setStatusBarColor(BG);getWindow().setNavigationBarColor(0xfffafbf9);
         getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|(Build.VERSION.SDK_INT>=26?View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR:0));
         root=column();root.setBackgroundColor(BG);
-        TextView title=text("NASCA",24,INK,true);title.setPadding(dp(20),dp(10),dp(20),dp(10));root.addView(title,new LinearLayout.LayoutParams(-1,dp(52)));
+        TextView title=text("NASCA",24,INK,true);title.setPadding(dp(20),dp(10),dp(20),dp(10));LinearLayout top=new LinearLayout(this);top.setGravity(Gravity.CENTER_VERTICAL);top.addView(title,new LinearLayout.LayoutParams(0,dp(52),1));Button update=button("更新",false,()->{});LinearLayout.LayoutParams up=new LinearLayout.LayoutParams(dp(116),dp(42));up.rightMargin=dp(12);top.addView(update,up);root.addView(top);updater=new NascaUpdater(this,update);
         line(root);
         content=column();content.setPadding(dp(18),dp(12),dp(18),dp(8));root.addView(content,new LinearLayout.LayoutParams(-1,0,1));
         line(root);nav=new LinearLayout(this);nav.setOrientation(0);root.addView(nav,new LinearLayout.LayoutParams(-1,dp(58)));setContentView(root);
-        if(state!=null)tab=state.getInt("tab",0);showTab(tab);
+        if(state!=null)tab=state.getInt("tab",0);showTab(tab);updater.start();NascaUpdater.restore(this);
     }
     @Override protected void onSaveInstanceState(Bundle out){out.putInt("tab",tab);super.onSaveInstanceState(out);}
     @Override protected void onResume(){super.onResume();handler.removeCallbacks(tick);handler.post(tick);}
@@ -114,7 +114,7 @@ public class MainActivity extends Activity {
         line(content);section("端末設定");
         addButton("バッテリー最適化設定",false,()->{try{startActivity(new Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS));}catch(Exception e){toast("端末設定から変更してください");}});
         note("異常発熱・電池の膨張がある場合は使用を停止してください。");
-        TextView ver=text("NASCA  /  0.2 テスト版",12,MUTED,false);ver.setGravity(Gravity.BOTTOM);content.addView(ver,new LinearLayout.LayoutParams(-1,0,1));
+        TextView ver=text("NASCA  /  0.3.1",12,MUTED,false);ver.setGravity(Gravity.BOTTOM);content.addView(ver,new LinearLayout.LayoutParams(-1,0,1));
     }
     private void account(String fixed){
         if(!idle())return;
@@ -145,7 +145,7 @@ public class MainActivity extends Activity {
         return x.equals(y)||y.startsWith(x.endsWith(":")?x:x+"/")||x.startsWith(y.endsWith(":")?y:y+"/");
     }
     @Override protected void onActivityResult(int req,int res,Intent data){
-        super.onActivityResult(req,res,data);if((req!=10&&req!=20)||res!=RESULT_OK||data==null||data.getData()==null)return;
+        super.onActivityResult(req,res,data);if(updater!=null&&updater.result(req))return;if((req!=10&&req!=20)||res!=RESULT_OK||data==null||data.getData()==null)return;
         Uri u=data.getData();boolean write=req==20;
         try{
             String selected=DocumentsContract.getTreeDocumentId(u);

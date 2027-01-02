@@ -10,26 +10,32 @@ def sub(s,a,b):
 def save(p,s):
     p.write_text(s,encoding="utf-8")
 
-for n in ("MainActivity.java","NascaSecurity.java","NascaTransfer.java"):
+for n in ("MainActivity.java","NascaSecurity.java","NascaTransfer.java","NascaUpdater.java"):
     shutil.copyfile(overlay/n,java/n)
 p=src/"app/build.gradle"
 s=p.read_text()
 s=sub(s,"applicationId 'jp.familyalbum.nas'","applicationId 'jp.familyalbum.nas.v2'")
-s=sub(s,"versionCode 2; versionName '0.1.1'","versionCode 8; versionName '0.3.0'")
+s=sub(s,"versionCode 2; versionName '0.1.1'","versionCode 9; versionName '0.3.1'")
 save(p,s)
 p=src/"app/src/main/AndroidManifest.xml"
 s=p.read_text()
 s=sub(s,'android:label="NASCA"','android:label="NASCA v2"')
+s=sub(s,' <application ', ' <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>\\n <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>\\n <application ')
+s=sub(s,' </application>', ''' <provider android:name=".NascaUpdater$ApkProvider" android:authorities="jp.familyalbum.nas.v2.update" android:exported="false" android:grantUriPermissions="true"/>
+ <service android:name=".NascaUpdater$Daily" android:permission="android.permission.BIND_JOB_SERVICE" android:exported="true"/>
+ <receiver android:name=".NascaUpdater$Replaced" android:exported="false"><intent-filter><action android:name="android.intent.action.MY_PACKAGE_REPLACED"/></intent-filter></receiver>
+ </application>''')
 save(p,s)
 p=java/"AlbumService.java"
 s=p.read_text()
+s=sub(s,"static volatile boolean running=false;", "static volatile boolean running=false; static volatile boolean updatePaused=false; static synchronized boolean pauseForUpdate(Context c){if(updatePaused||active.get()!=0||NascaUpdater.pending(c))return false;updatePaused=true;return true;}")
 s=sub(s,"private String password;","private NascaSecurity security; private NascaTransfer transfer; private volatile boolean scanNeeded=false; private volatile Set<String> indexedFolders=Collections.emptySet(); private final Semaphore zipSlot=new Semaphore(1);")
 s=sub(s,'String id,name,mime,folder,source;', 'String id,name,mime,folder,source,uploader="";')
 s=sub(s,'.put("mime",mime);}', '.put("mime",mime).put("uploader",uploader);}')
 s=sub(s,'password=getSharedPreferences("album",0).getString("password","");','security=new NascaSecurity(this);transfer=new NascaTransfer(this);')
 s=sub(s,'写真・動画を読み取り専用で共有中','Tailscale経由で家族と共有中')
 s=sub(s,'if(password.isEmpty()){state="パスワード未設定";','if(!security.users().contains("family")){state="パスワード未設定";')
-s=sub(s,'running=true;state="起動中";','if(NascaSecurity.vpnAddress(this).isEmpty()){state="Tailscale未接続";stopSelf();return START_NOT_STICKY;}running=true;state="起動中";')
+s=sub(s,'running=true;state="起動中";','if(NascaSecurity.vpnAddress(this).isEmpty()){state="Tailscale未接続";stopSelf();return START_NOT_STICKY;}running=true;NascaUpdater.pref(this).edit().remove("resumeServer").apply();state="起動中";')
 s=sub(s,'ss.bind(new InetSocketAddress("0.0.0.0",8787));','String ip=NascaSecurity.vpnAddress(this);if(ip.isEmpty())throw new IOException("VPN required");ss.bind(new InetSocketAddress(ip,8788));')
 s=sub(s,'if(!privatePeer(s.getInetAddress()))','if(!NascaSecurity.tailAddress(s.getInetAddress()))')
 s=sub(s,'起動エラー：ポート8787を確認してください','起動エラー：Tailscaleの接続を確認')

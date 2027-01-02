@@ -116,7 +116,7 @@
      reply(out,200,"image/png",shortcutIcon(size),head,cacheHeader);return true;
  }
  private void serve(Socket socket){
-     active.incrementAndGet();lastUse=System.currentTimeMillis();PowerManager.WakeLock work=workLock("request",15*60*1000L);
+     synchronized(AlbumService.class){if(updatePaused){try{socket.close();}catch(IOException ignored){}sockets.remove(socket);return;}active.incrementAndGet();}lastUse=System.currentTimeMillis();PowerManager.WakeLock work=workLock("request",15*60*1000L);
      try(Socket s=socket){
          BufferedInputStream in=new BufferedInputStream(s.getInputStream());BufferedOutputStream out=new BufferedOutputStream(s.getOutputStream());
          String first=line(in,4096);if(first==null)return;
