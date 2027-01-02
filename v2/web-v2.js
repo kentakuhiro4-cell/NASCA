@@ -364,3 +364,15 @@ document.addEventListener('touchmove',e=>{
 },{passive:false});
 document.addEventListener('touchend',()=>{const trigger=pullDistance>=82;resetPull();if(trigger)refreshViewer();},{passive:true});
 document.addEventListener('touchcancel',resetPull,{passive:true});
+
+/* A browser codec failure is not evidence that the original is damaged. */
+function videoError(v,x){
+    const code=v.error?.code||0,box=document.createElement('div');
+    box.className='message';const title=document.createElement('p');
+    title.textContent=code===2?'通信が途切れました。':code===3?'このブラウザで動画を解読できません。':code===4?'このブラウザに対応していない動画形式です。':'動画を再生できませんでした。';
+    const format=document.createElement('p');format.style.fontSize='12px';format.textContent=x.name+' / '+(x.mime||'形式不明');
+    const help=document.createElement('p');help.textContent='元動画は変更していません。「保存」で取得し、端末の動画プレイヤーでお試しください。';
+    const retry=document.createElement('button');retry.type='button';retry.textContent='もう一度再生';retry.onclick=()=>render();
+    const save=document.createElement('a');save.href='/download/'+x.id;save.download=x.name;save.textContent='元の動画を保存';save.style.cssText='display:block;margin:16px 0;color:white;text-decoration:underline';
+    box.append(title,format,help,retry,save);stage.replaceChildren(box);
+}

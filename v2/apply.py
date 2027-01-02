@@ -10,12 +10,12 @@ def sub(s,a,b):
 def save(p,s):
     p.write_text(s,encoding="utf-8")
 
-for n in ("MainActivity.java","NascaSecurity.java","NascaTransfer.java","NascaUpdater.java"):
+for n in ("MainActivity.java","NascaSecurity.java","NascaTransfer.java","NascaUpdater.java","NascaInvites.java","NascaIndex.java"):
     shutil.copyfile(overlay/n,java/n)
 p=src/"app/build.gradle"
 s=p.read_text()
 s=sub(s,"applicationId 'jp.familyalbum.nas'","applicationId 'jp.familyalbum.nas.v2'")
-s=sub(s,"versionCode 2; versionName '0.1.1'","versionCode 9; versionName '0.3.1'")
+s=sub(s,"versionCode 2; versionName '0.1.1'","versionCode 10; versionName '0.4.0'")
 save(p,s)
 p=src/"app/src/main/AndroidManifest.xml"
 s=p.read_text()
@@ -31,12 +31,12 @@ ET.parse(p)
 p=java/"AlbumService.java"
 s=p.read_text()
 s=sub(s,"static volatile boolean running=false;", "static volatile boolean running=false; static volatile boolean updatePaused=false; static synchronized boolean pauseForUpdate(Context c){if(updatePaused||active.get()!=0||NascaUpdater.pending(c))return false;updatePaused=true;return true;}")
-s=sub(s,"private String password;","private NascaSecurity security; private NascaTransfer transfer; private volatile boolean scanNeeded=false; private volatile Set<String> indexedFolders=Collections.emptySet(); private final Semaphore zipSlot=new Semaphore(1);")
+s=sub(s,"private String password;","private NascaSecurity security; private NascaTransfer transfer; private NascaInvites invites; private volatile boolean scanNeeded=false; private volatile Set<String> indexedFolders=Collections.emptySet(); private final Semaphore zipSlot=new Semaphore(1);")
 s=sub(s,'String id,name,mime,folder,source;', 'String id,name,mime,folder,source,uploader="";')
 s=sub(s,'.put("mime",mime);}', '.put("mime",mime).put("uploader",uploader);}')
-s=sub(s,'password=getSharedPreferences("album",0).getString("password","");','security=new NascaSecurity(this);transfer=new NascaTransfer(this);')
+s=sub(s,'password=getSharedPreferences("album",0).getString("password","");','security=new NascaSecurity(this);transfer=new NascaTransfer(this);invites=new NascaInvites(this);')
 s=sub(s,'写真・動画を読み取り専用で共有中','Tailscale経由で家族と共有中')
-s=sub(s,'if(password.isEmpty()){state="パスワード未設定";','if(!security.users().contains("family")){state="パスワード未設定";')
+s=sub(s,'if(password.isEmpty()){state="パスワード未設定";stopSelf();return START_NOT_STICKY;}','')
 s=sub(s,'running=true;state="起動中";','if(NascaSecurity.vpnAddress(this).isEmpty()){state="Tailscale未接続";stopSelf();return START_NOT_STICKY;}running=true;NascaUpdater.pref(this).edit().remove("resumeServer").apply();state="起動中";')
 s=sub(s,'ss.bind(new InetSocketAddress("0.0.0.0",8787));','String ip=NascaSecurity.vpnAddress(this);if(ip.isEmpty())throw new IOException("VPN required");ss.bind(new InetSocketAddress(ip,8788));')
 s=sub(s,'if(!privatePeer(s.getInetAddress()))','if(!NascaSecurity.tailAddress(s.getInetAddress()))')
@@ -50,11 +50,17 @@ s=sub(s,'finally{indexing=false;release(work);}});}', 'finally{indexing=false;re
 s=sub(s,'Set<String> seen,int depth){if(stopping||depth>64)return;', 'Set<String> seen,Set<String> discovered,int depth){if(stopping||depth>64)return;discovered.add(folder);')
 s=sub(s,'m.name=name;m.mime=guessed;', 'm.name=name;m.uploader=transfer.uploader(id);m.mime=guessed;')
 s=sub(s,'walk(tree,dir[0],dir[1],list,seen,depth+1);','walk(tree,dir[0],dir[1],list,seen,discovered,depth+1);')
+# Replace the old all-or-nothing date cache scan with a durable incremental index.
+start=s.index(" private synchronized void requestScan()")
+end=s.index(" private void publish(",start)
+s=s[:start]+(overlay/"scan-methods.txt").read_text(encoding="utf-8")+s[end:]
 start=s.index(" private void serve(Socket socket)")
 end=s.index(" private File picture(",start)
 s=s[:start]+(overlay/"server-methods.txt").read_text(encoding="utf-8")+s[end:]
 s=sub(s,'return f;}Bitmap b=null;', 'return f;}if(NascaSecurity.hot(this))return null;Bitmap b=null;')
 s=sub(s,'if(mime!=null&&(mime.startsWith("image/")&&!mime.equals("image/svg+xml")||mime.startsWith("video/")))return mime;', 'if(mime!=null&&mime.matches("(?i)(image|video)/[a-z0-9.+-]+")&&!mime.equalsIgnoreCase("image/svg+xml")&&!mime.equalsIgnoreCase("image/svg"))return mime.toLowerCase(Locale.ROOT);')
+# Canonicalize known container aliases, never transcode or duplicate videos.
+s=sub(s,'static String guess(String name,String mime){','static String guess(String name,String mime){String ext=name.toLowerCase(Locale.ROOT);if(ext.endsWith(".mp4")||ext.endsWith(".m4v"))return "video/mp4";if(ext.endsWith(".3gp")||ext.endsWith(".3gpp"))return "video/3gpp";if(ext.endsWith(".3g2")||ext.endsWith(".3gpp2"))return "video/3gpp2";if(ext.endsWith(".mov"))return "video/quicktime";if(ext.endsWith(".mpg")||ext.endsWith(".mpeg"))return "video/mpeg";if(ext.endsWith(".avi"))return "video/x-msvideo";if(ext.endsWith(".wmv"))return "video/x-ms-wmv";if(ext.endsWith(".asf"))return "video/x-ms-asf";')
 s=sub(s,r'Cache-Control: private, max-age=3600\r\n',r'Cache-Control: no-store\r\n')
 save(p,s)
 p=src/"app/src/main/assets/index.html"
@@ -105,7 +111,11 @@ s=sub(s,"$('density').onclick=()=>{let defaults=window.innerWidth>=700?[6,8,4]:[
 s=sub(s,"for(let id of ['year','month','folder'])$(id).onchange=filter", "for(let id of ['year','month','folder'])$(id).onchange=()=>{filter();syncControls();}")
 
 
+# On a revoked browser session, offer re-registration rather than an authentication loop.
+s=sub(s,"if(!res.ok)throw Error('HTTP '+res.status);let json=await res.json();", "if(res.status===401){location.replace('/join');return;}if(!res.ok)throw Error('HTTP '+res.status);let json=await res.json();")
+s=sub(s,"v.addEventListener('error',()=>{if(v.isConnected){let p=document.createElement('p');p.className='message';p.textContent='この端末で再生できない形式です。「保存」で元の動画を取得できます。';stage.replaceChildren(p)}});", "v.addEventListener('error',()=>{if(v.isConnected)videoError(v,x)});")
 s=s.replace('#245d52','#19191b')
+shutil.copyfile(overlay/"join.html",src/"app/src/main/assets/join.html")
 save(p,s)
 # Shared monochrome Memory Window launcher and browser icon.
 (src/"app/src/main/res/drawable/ic_album.xml").write_text('''<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">

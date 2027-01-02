@@ -244,7 +244,7 @@ final class NascaTransfer {
     private JSONObject complete(JSONObject p,Uri u,String digest,String resultName)throws Exception{
         String doc=DocumentsContract.getDocumentId(u);
         String mediaId=AlbumService.hash(tree.getAuthority()+"/"+doc);
-        JSONObject meta=new JSONObject().put("user",p.getString("user")).put("sha256",digest).put("folder",p.getString("folder")).put("name",resultName);
+        JSONObject meta=new JSONObject().put("user",new NascaInvites(context).name(p.getString("user"))).put("sha256",digest).put("folder",p.getString("folder")).put("name",resultName);
         p.put("done",true).put("resultName",resultName).put("offset",p.getLong("size"));
         if(!prefs.edit().putString("uploadMeta:"+mediaId,meta.toString()).putString("upload:"+p.getString("id"),p.toString()).commit())throw new IOException("完了状態を保存できません");
         return response(p);

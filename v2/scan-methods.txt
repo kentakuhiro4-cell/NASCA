@@ -1,0 +1,36 @@
+ private synchronized void requestScan(){scanNeeded=true;if(!indexing)scan();}
+ private synchronized void scan(){
+     if(indexing||stopping)return;
+     if(NascaSecurity.hot(this)&&!items.isEmpty()){scanNeeded=true;state="高温・読み込み一時停止";return;}
+     scanNeeded=false;indexing=true;errors=0;state="フォルダを確認中…";
+     indexer.execute(()->{
+         PowerManager.WakeLock work=workLock("index",30*60*1000L);NascaIndex db=new NascaIndex(this);
+         try{
+             Set<String> roots=new TreeSet<>(getSharedPreferences("album",0).getStringSet("roots",Collections.emptySet()));String writable=transfer.sourceRoot();if(!writable.isEmpty())roots.add(writable);
+             if(items.isEmpty())try{NascaIndex.Snapshot snap=db.restore(this,roots);if(snap!=null&&!stopping){indexedFolders=Collections.unmodifiableSet(snap.folders);publish(snap.list);state="保存済み一覧・差分確認中…";}}catch(Exception ignored){}
+             if(stopping||Thread.currentThread().isInterrupted())return;
+             if(NascaSecurity.hot(this)){scanNeeded=true;state="高温・読み込み一時停止";return;}
+             ArrayList<Media> list=new ArrayList<>();Set<String> seen=new HashSet<>(),discovered=new TreeSet<>();
+             for(String r:roots){if(stopping||Thread.currentThread().isInterrupted())return;Uri tree=Uri.parse(r);String root=DocumentsContract.getTreeDocumentId(tree);String title=root.contains(":")?root.substring(root.indexOf(':')+1):root;if(title.isEmpty())title="SDカード";title=r.equals(writable)?"NASCA":"昔の写真 / "+title+" ["+root.split(":",2)[0]+"]";walk(tree,root,title,list,seen,discovered,0);}
+             if(stopping||Thread.currentThread().isInterrupted())return;
+             if(NascaSecurity.hot(this)){scanNeeded=true;state="高温・読み込み一時停止";return;}
+             JSONObject old=new JSONObject();
+             try(InputStream in=new FileInputStream(new File(getFilesDir(),"metadata.json"))){old=new JSONObject(new String(readAll(in),StandardCharsets.UTF_8));}catch(Exception ignored){}
+             Set<String> known=new HashSet<>();ArrayList<Media> todo=new ArrayList<>();
+             for(Media m:list){if(stopping||Thread.currentThread().isInterrupted())return;if(db.apply(m,old))known.add(m.id);else todo.add(m);}
+             indexedFolders=Collections.unmodifiableSet(discovered);publish(list);
+             if(errors==0&&!stopping)try{db.replace(roots,list,discovered,known);}catch(Exception e){android.util.Log.w("NASCA","Index snapshot not saved",e);}
+             int n=0;
+             for(Media m:todo){
+                 if(stopping||Thread.currentThread().isInterrupted())return;
+                 if(NascaSecurity.hot(this)){scanNeeded=true;state="高温・読み込み一時停止";return;}
+                 metadata(m);
+                 if(stopping||Thread.currentThread().isInterrupted())return;
+                 db.remember(m);n++;
+                 if(n%20==0||n==todo.size()){state="撮影日時を確認中 "+n+" / "+todo.size();publish(list);}
+             }
+             if(stopping)return;publish(list);state="待機中・"+list.size()+"件"+(errors>0?"（読込エラー "+errors+"）":"");
+         }catch(Exception e){android.util.Log.w("NASCA","Index scan failed",e);state="読み込みエラー：フォルダ指定を確認";}
+         finally{try{db.close();}catch(Exception ignored){}indexing=false;release(work);if(scanNeeded&&!stopping&&!NascaSecurity.hot(this))scan();}
+     });
+ }

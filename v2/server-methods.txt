@@ -115,6 +115,22 @@
      }
      reply(out,200,"image/png",shortcutIcon(size),head,cacheHeader);return true;
  }
+ private void joinPage(OutputStream out,boolean head)throws Exception{
+     try(InputStream in=getAssets().open("join.html")){reply(out,200,"text/html; charset=utf-8",readAll(in),head,null);}
+ }
+ private void joinRequest(String peer,InputStream in,OutputStream out,Map<String,String> h)throws Exception{
+     if(!"1".equals(h.get("x-nasca-request"))||!("http://"+h.get("host")).equals(h.get("origin"))||(h.containsKey("sec-fetch-site")&&!"same-origin".equals(h.get("sec-fetch-site")))){
+         json(out,403,new JSONObject().put("error","NASCAの招待画面から登録してください。"),false);return;
+     }
+     try{
+         JSONObject req=new JSONObject(new String(body(in,h,2048),StandardCharsets.UTF_8));
+         NascaInvites.Joined j=invites.redeem(req.optString("token",""),req.optString("name",""),peer);
+         byte[] result="{\"ok\":true}".getBytes(StandardCharsets.UTF_8);
+         // HTTP is reachable only through the authenticated, encrypted Tailscale connection.
+         reply(out,200,"application/json; charset=utf-8",result,false,"Set-Cookie: "+NascaInvites.COOKIE+"="+j.token+"; Path=/; HttpOnly; SameSite=Strict; Max-Age=31536000\r\n");
+     }catch(NascaTransfer.Failure e){json(out,e.code,new JSONObject().put("error",e.getMessage()),false);}
+     catch(Exception e){json(out,400,new JSONObject().put("error","招待を確認できませんでした。"),false);}
+ }
  private void serve(Socket socket){
      synchronized(AlbumService.class){if(updatePaused){try{socket.close();}catch(IOException ignored){}sockets.remove(socket);return;}active.incrementAndGet();}lastUse=System.currentTimeMillis();PowerManager.WakeLock work=workLock("request",15*60*1000L);
      try(Socket s=socket){
@@ -131,8 +147,21 @@
          if(!head&&!post&&!a[0].equals("GET")){reply(out,405,"text/plain",new byte[0],false,"Allow: GET, HEAD, POST\r\n");return;}
          String path=a[1].split("\\?",2)[0];
          if(!post&&(!h.containsKey("content-length")||h.get("content-length").equals("0"))&&shortcutAsset(path,out,head))return;
-         String user=security.auth(s.getInetAddress().getHostAddress(),h.get("authorization"));
-         if(user==null){reply(out,401,"text/plain; charset=utf-8","ログインしてください".getBytes(StandardCharsets.UTF_8),head,"WWW-Authenticate: Basic realm=\"NASCA v2\"\r\n");return;}
+         String peer=s.getInetAddress().getHostAddress(),cookie=h.get("cookie");
+         if(path.equals("/join")&&!post){joinPage(out,head);return;}
+         if(path.equals("/api/join")&&post){joinRequest(peer,in,out,h);return;}
+         String user=invites.auth(cookie,peer);
+         if(user==null&&!invites.hasSessionCookie(cookie))user=security.auth(peer,h.get("authorization"));
+         if(path.equals("/legacy-login")&&!post){
+             // A revoked cookie must not silently fall back to cached Basic credentials. Explicit legacy login clears it.
+             String legacy=security.auth(peer,h.get("authorization"));
+             if(legacy==null){reply(out,401,"text/plain; charset=utf-8","ログインしてください".getBytes(StandardCharsets.UTF_8),head,"WWW-Authenticate: Basic realm=\"NASCA v2\"\r\nSet-Cookie: "+NascaInvites.COOKIE+"=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict\r\n");return;}
+             reply(out,200,"text/html; charset=utf-8","<!doctype html><meta charset=utf-8><script>location.replace('/')</script><a href='/'>NASCAを開く</a>".getBytes(StandardCharsets.UTF_8),head,"Set-Cookie: "+NascaInvites.COOKIE+"=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict\r\n");return;
+         }
+         if(user==null){
+             if(!post&&(path.equals("/")||path.equals("/index.html"))){joinPage(out,head);return;}
+             json(out,401,new JSONObject().put("error","登録が必要です。NASCAを開き直してください。"),head);return;
+         }
          if(post){s.setSoTimeout(90000);writeRequest(path,user,in,out,h);out.flush();return;}
          if(h.containsKey("content-length")&&!h.get("content-length").equals("0"))return;
          if(path.equals("/")||path.equals("/index.html")){reply(out,200,"text/html; charset=utf-8",html,head,null);return;}
@@ -145,7 +174,7 @@
              json(out,200,o,head);return;
          }
          if(path.equals("/api/write/info")){
-             try{json(out,200,transfer.info(user),head);}catch(Exception e){json(out,503,new JSONObject().put("error","受信先を確認してください"),head);}return;
+             try{json(out,200,transfer.info(user).put("user",invites.name(user)),head);}catch(Exception e){json(out,503,new JSONObject().put("error","受信先を確認してください"),head);}return;
          }
          String[] parts=path.split("/");if(parts.length!=3||!parts[2].matches("[a-f0-9]{64}")){reply(out,404,"text/plain",new byte[0],head,null);return;}
          if(parts[1].equals("zip")){zipFolder(out,parts[2],head);return;}
