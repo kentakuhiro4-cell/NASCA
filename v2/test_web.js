@@ -30,3 +30,7 @@ console.log('PASS: home screen icon metadata, manifest and restricted branding r
 
 for(const id of ['scrollRail','scrollGrip'])assert(html.includes('id="'+id+'"'),id);
 assert(js.includes('function rebuildFolderTree()')&&js.includes('function parentFolder()'));
+
+for(const id of ['splash','colorMode'])assert(html.includes('id="'+id+'"'),id);
+assert(html.includes('class="memoryMark"'));
+assert(js.includes('[3,5,10]'));

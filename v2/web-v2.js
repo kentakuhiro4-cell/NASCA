@@ -80,7 +80,7 @@ function renderFolderRows(){
         const icon=document.createElement('span');icon.className='folderCover';icon.setAttribute('aria-hidden','true');
         const label=document.createElement('span');label.className='folderText';
         const name=document.createElement('strong');name.textContent=child.name;
-        const count=document.createElement('small');const n=child.actual?.count||0;count.textContent=[child.children.size?child.children.size+' フォルダ':'',n?n+' 件':''].filter(Boolean).join(' ・ ')||'フォルダ';
+        const count=document.createElement('small');const n=child.actual?.count||0;count.textContent='';count.hidden=true;
         const arrow=document.createElement('span');arrow.className='folderArrow';arrow.textContent='›';arrow.setAttribute('aria-hidden','true');
         label.append(name,count);open.append(icon,label,arrow);row.append(open);gallery.append(row);
     }return children.length;
@@ -104,6 +104,38 @@ window.addEventListener('scroll',scheduleScrollGrip,{passive:true});window.addEv
 if('ResizeObserver'in window)new ResizeObserver(scheduleScrollGrip).observe(document.body);
 new MutationObserver(scheduleScrollGrip).observe(viewer,{attributes:true,attributeFilter:['hidden']});
 new MutationObserver(scheduleScrollGrip).observe(viewPage,{attributes:true,attributeFilter:['hidden']});
+/* Final UI preferences are local to each browser, not shared on the server. */
+let midnight=false,densityIndex=0;
+try{midnight=localStorage.getItem('nasca-theme')==='midnight';densityIndex=Math.max(0,Math.min(2,Number(localStorage.getItem('nasca-density'))||0));}catch(e){}
+function syncControls(){
+    for(const id of ['year','month','sendFolder'])$(id).classList.toggle('unselected',!$(id).value);
+}
+function setTheme(){
+    document.documentElement.classList.toggle('midnight',midnight);
+    $('colorMode').setAttribute('aria-label','色：'+(midnight?'ミッドナイト':'モノクロ'));
+    document.querySelector('meta[name=theme-color]').content=midnight?'#15171b':'#ffffff';
+    try{localStorage.setItem('nasca-theme',midnight?'midnight':'mono');}catch(e){}
+}
+function setDensity(){
+    document.documentElement.style.setProperty('--cols',[3,5,10][densityIndex]);
+    $('density').textContent=['大','中','小'][densityIndex];
+    $('density').setAttribute('aria-label','枠変更：'+['大','中','小'][densityIndex]);
+    try{localStorage.setItem('nasca-density',String(densityIndex));}catch(e){}
+    scheduleScrollGrip();
+}
+function cycleDensity(){densityIndex=(densityIndex+1)%3;setDensity();}
+$('colorMode').onclick=()=>{midnight=!midnight;setTheme();};
+$('sendFolder').addEventListener('change',syncControls);
+new MutationObserver(syncControls).observe($('sendFolder'),{childList:true});
+new MutationObserver(syncControls).observe($('year'),{childList:true});
+new MutationObserver(syncControls).observe($('month'),{childList:true});
+setTheme();setDensity();syncControls();
+const splash=$('splash');
+function startSplash(){
+    splash.hidden=false;splash.classList.add('playing');
+    setTimeout(()=>{splash.hidden=true;splash.classList.remove('playing');},5000);
+}
+startSplash();
 function bytes(n){if(n>=1024*1024*1024)return (n/(1024*1024*1024)).toFixed(2)+' GB';if(n>=1024*1024)return (n/(1024*1024)).toFixed(1)+' MB';return (n/1024).toFixed(1)+' KB';}
 async function requestJson(path,options={}){
     const parent=options.signal, local=new AbortController();

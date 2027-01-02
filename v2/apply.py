@@ -15,7 +15,7 @@ for n in ("MainActivity.java","NascaSecurity.java","NascaTransfer.java"):
 p=src/"app/build.gradle"
 s=p.read_text()
 s=sub(s,"applicationId 'jp.familyalbum.nas'","applicationId 'jp.familyalbum.nas.v2'")
-s=sub(s,"versionCode 2; versionName '0.1.1'","versionCode 7; versionName '0.2.4'")
+s=sub(s,"versionCode 2; versionName '0.1.1'","versionCode 8; versionName '0.3.0'")
 save(p,s)
 p=src/"app/src/main/AndroidManifest.xml"
 s=p.read_text()
@@ -74,6 +74,35 @@ s=sub(s,"fetch('/api/list',{cache:'no-store'})","fetch(refresh===true?'/api/list
 s=sub(s,"$('reload').onclick=load","$('reload').onclick=()=>refreshViewer()")
 s=sub(s,'viewport-fit=cover','viewport-fit=auto')
 s=sub(s,'<title>NASCA</title>', '<meta name="application-name" content="NASCA"><link rel="icon" type="image/png" sizes="192x192" href="/nasca-icon-192.png"><link rel="apple-touch-icon" sizes="180x180" href="/nasca-icon-180.png"><link rel="manifest" href="/manifest.webmanifest"><title>NASCA</title>')
-(src/"app/src/main/assets/manifest.webmanifest").write_text('{"id":"/","name":"NASCA","short_name":"NASCA","lang":"ja","start_url":"/","scope":"/","display":"standalone","background_color":"#245D52","theme_color":"#245D52","icons":[{"src":"/nasca-icon-192.png","sizes":"192x192","type":"image/png","purpose":"any"},{"src":"/nasca-icon-512.png","sizes":"512x512","type":"image/png","purpose":"any"}]}',encoding="utf-8")
+(src/"app/src/main/assets/manifest.webmanifest").write_text('{"id":"/","name":"NASCA","short_name":"NASCA","lang":"ja","start_url":"/","scope":"/","display":"standalone","background_color":"#FFFFFF","theme_color":"#FFFFFF","icons":[{"src":"/nasca-icon-192.png","sizes":"192x192","type":"image/png","purpose":"any"},{"src":"/nasca-icon-512.png","sizes":"512x512","type":"image/png","purpose":"any"}]}',encoding="utf-8")
+
+# Final competition design: keep server and transfer logic unchanged.
+s=sub(s,'<header><h1>NASCA</h1></header>', '<header><h1 class="nascaBrand"><span class="memoryMark" aria-hidden="true"><i></i><i></i><i></i><i></i></span>NASCA</h1></header><div id="splash" hidden aria-hidden="true"><div class="nascaBrand"><span class="memoryMark" aria-hidden="true"><i></i><i></i><i></i><i></i></span>NASCA</div></div>')
+s=sub(s,'>すべて</button>', '>全て</button>')
+s=sub(s,'<select id="folder" aria-label="フォルダ">', '<select id="folder" aria-label="フォルダ" hidden>')
+s=sub(s,'>表示サイズ</button>', '>大</button><button id="colorMode" type="button" aria-label="色切替">色</button>')
+s=sub(s,"$('folder').hidden=kind==='folder';", "$('folder').hidden=true;")
+s=sub(s,"'すべての年'", "'年'")
+s=sub(s,"'すべての月'", "'月'")
+s=sub(s,'<option value="">すべての年</option>', '<option value="">年</option>')
+s=sub(s,'<option value="">すべての月</option>', '<option value="">月</option>')
+s=sub(s,'<button id="reload">更新</button>', '<button id="reload" hidden>再読み込み</button>')
+s=sub(s,"$('status').textContent=\u0060\u0024{filtered.length.toLocaleString('ja-JP')}件\u0024{filtered.length!==data.length?' / 全'+data.length+'件':''}\u0060;if(kind==='folder')$('status').textContent=children+' フォルダ ・ '+filtered.length+' 件';", "$('status').textContent='';$('reload').hidden=true;")
+s=sub(s,"\u0060\u0024{data.length}件（更新済み）\u0060", "''")
+s=sub(s,"\u0060読み込み・撮影日時確認中… \u0024{data.length}件\u0060", "'読み込み・撮影日時確認中…'")
+s=sub(s,"$('status').textContent='接続できません。", "$('reload').hidden=false;$('status').textContent='接続できません。")
+s=sub(s,'更新を押してください。', '再読み込みを押してください。')
+s=sub(s,"h.textContent=group;", "if(dateOf(x)){const year=document.createElement('span'),month=document.createElement('strong');year.textContent=yearOf(x);month.textContent=String(monthOf(x)).padStart(2,'0');h.append(year,month);}else h.textContent=group;")
+s=sub(s,"$('density').onclick=()=>{let defaults=window.innerWidth>=700?[6,8,4]:[4,5,3];cols=(cols+1)%defaults.length;document.documentElement.style.setProperty('--cols',defaults[cols])}", "$('density').onclick=cycleDensity")
+s=sub(s,"for(let id of ['year','month','folder'])$(id).onchange=filter", "for(let id of ['year','month','folder'])$(id).onchange=()=>{filter();syncControls();}")
+
+
+s=s.replace('#245d52','#19191b')
 save(p,s)
+# Shared monochrome Memory Window launcher and browser icon.
+(src/"app/src/main/res/drawable/ic_album.xml").write_text('''<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+<path android:fillColor="#FFFFFF" android:pathData="M0,0H108V108H0Z"/>
+<path android:fillColor="#171719" android:pathData="M31,28H47Q50,28 50,31V47Q50,50 47,50H31Q28,50 28,47V31Q28,28 31,28Z M61,58H77Q80,58 80,61V77Q80,80 77,80H61Q58,80 58,77V61Q58,58 61,58Z"/>
+<path android:fillColor="#969696" android:pathData="M61,28H77Q80,28 80,31V47Q80,50 77,50H61Q58,50 58,47V31Q58,28 61,28Z M31,58H47Q50,58 50,61V77Q50,80 47,80H31Q28,80 28,77V61Q28,58 31,58Z"/>
+</vector>''',encoding="utf-8")
 print("NASCA v2 overlays applied")

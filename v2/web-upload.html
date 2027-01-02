@@ -1,11 +1,11 @@
 <main class="main sendPage" id="sendPage" hidden>
-<section class="sendIntro"><h2>写真・動画を送信</h2><p>元ファイルのまま、家族のNASCAへ保存します。</p><p id="sendUser" class="muted"></p></section>
-<div class="sendField"><label for="sendFolder">保存先フォルダ</label><div class="inline"><select id="sendFolder"><option value="">選択してください</option></select><button id="makeFolder" type="button">＋ 新規</button></div></div>
-<div class="sendField"><label for="sendFiles">送信するファイル</label><input id="sendFiles" type="file" accept=".jpg,.jpeg,.jpe,.png,.gif,.webp,.heic,.heif,.mp4,.m4v,.mov,.3gp,.webm,image/*,video/*" multiple><p class="muted">最大1GB/ファイル。元画質を優先するときは「ファイル」から選択してください。</p></div>
+<section class="sendIntro"><h2>写真・動画を送る</h2><p>元ファイルのまま、家族のNASCAへ保存します。</p><p id="sendUser" class="muted"></p></section>
+<div class="sendField"><label for="sendFolder">01　保存先</label><div class="inline"><select id="sendFolder"><option value="">選択してください</option></select><button id="makeFolder" type="button">＋ 新規</button></div></div>
+<div class="sendField"><label for="sendFiles">02　写真・動画を選ぶ</label><input id="sendFiles" type="file" accept=".jpg,.jpeg,.jpe,.png,.gif,.webp,.heic,.heif,.mp4,.m4v,.mov,.3gp,.webm,image/*,video/*" multiple><p class="muted">最大1GB/ファイル。元画質を優先するときは「ファイル」から選択してください。</p></div>
 <div id="selectedFiles" class="sendRows"></div>
-<div class="sendControls"><button id="startSend" class="primary" type="button">送信する</button><button id="pauseSend" type="button" disabled>中断</button></div>
+<div class="sendControls"><button id="startSend" class="primary" type="button">03　送信する</button><button id="pauseSend" type="button" disabled>中断</button></div>
 <div id="transferBox" hidden><progress id="transferProgress" max="100" value="0"></progress><p id="transferStatus" role="status"></p></div>
 <p id="sendMessage" role="status" class="sendMessage"></p>
 <section class="pendingSection"><h3>未完了の送信</h3><p class="muted">同じフォルダに同じファイルを選び直すと再開できます。</p><div id="pendingRows"></div></section>
 </main>
-<nav class="appNav" aria-label="メインメニュー"><button id="navView" aria-current="page"><svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="m3 17 6-6 4 4 3-3 5 5"/><circle cx="16" cy="8" r="1.5"/></svg><span>閲覧</span></button><button id="navSend"><svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M12 16V3m-5 5 5-5 5 5M4 14v6h16v-6" stroke-linecap="round" stroke-linejoin="round"/></svg><span>送信</span></button></nav>
+<nav class="appNav" aria-label="メインメニュー"><button id="navView" aria-current="page"><svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="m3 17 6-6 4 4 3-3 5 5"/><circle cx="16" cy="8" r="1.5"/></svg><span>見る</span></button><button id="navSend"><svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M12 16V3m-5 5 5-5 5 5M4 14v6h16v-6" stroke-linecap="round" stroke-linejoin="round"/></svg><span>送る</span></button></nav>

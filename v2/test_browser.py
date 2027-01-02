@@ -80,7 +80,15 @@ with sync_playwright() as p:
     browser=p.chromium.launch(executable_path=chrome or None,headless=True,args=["--no-sandbox"])
     page=browser.new_page(viewport={"width":390,"height":844},is_mobile=True,has_touch=True)
     errs=[];page.on("pageerror",lambda e:errs.append(str(e)))
-    page.goto(url);page.wait_for_selector(".tile")
+    page.goto(url);page.wait_for_selector("#splash",state="hidden");page.wait_for_selector(".tile")
+    assert page.locator(".month span").first.inner_text()=="2016"
+    assert page.locator(".month strong").first.inner_text()=="01"
+    assert page.locator("#density").inner_text()=="大"
+    page.locator("#density").click();assert page.locator("#density").inner_text()=="中"
+    page.locator("#density").click();assert page.locator("#density").inner_text()=="小"
+    page.locator("#density").click();assert page.locator("#density").inner_text()=="大"
+    page.locator("#colorMode").click();assert page.locator("html").evaluate("(e)=>e.classList.contains('midnight')")
+    page.locator("#colorMode").click();assert page.locator("#folder").is_hidden() and page.locator("#reload").is_hidden()
     assert page.locator("header").inner_text().strip()=="NASCA"
     page.locator('[data-type=folder]').click();page.wait_for_selector(".folderOpen")
     assert page.locator(".folderText strong").all_inner_texts()==["昔の写真"]
@@ -99,7 +107,7 @@ with sync_playwright() as p:
     page.locator(".tile").first.click();page.locator("#info").click()
     assert "追加：father" in page.locator("#detail").inner_text()
     page.locator("#close").click()
-    page.goto(url+"?folder="+OLD);page.wait_for_selector(".tile")
+    page.goto(url+"?folder="+OLD);page.wait_for_selector("#splash",state="hidden");page.wait_for_selector(".tile")
     assert page.locator(".folderHeading").inner_text()=="2015年"
     page.locator("#navSend").click();page.wait_for_function("!document.getElementById('makeFolder').disabled")
     page.once("dialog",lambda d:d.accept("旅行"));page.locator("#makeFolder").click()
@@ -120,9 +128,7 @@ with sync_playwright() as p:
     }""")
     page.wait_for_function("document.getElementById('pullRefresh').hidden")
     assert refresh_count==1,refresh_count
-    page.locator("#reload").click()
-    page.wait_for_function("document.getElementById('pullRefresh').hidden")
-    assert refresh_count==2,refresh_count
+    assert page.locator("#reload").is_hidden()
     page.screenshot(path="NASCA-v2-browser-test.png")
     browser.close()
 srv.shutdown()
