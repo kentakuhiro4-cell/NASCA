@@ -24,7 +24,7 @@ assert(html.includes('rel="manifest" href="/manifest.webmanifest"'));
 const server=fs.readFileSync('source/app/src/main/java/jp/familyalbum/nas/AlbumService.java','utf8');
 for(const icon of manifest.icons){assert(server.includes('case "'+icon.src+'"'));assert(icon.type==='image/png');}
 assert(server.includes('getDrawable(R.drawable.ic_album)'));
-assert(server.indexOf('shortcutAsset(path,out,head)')<server.indexOf('String user=security.auth'));
+assert(server.indexOf('shortcutAsset(path,out,head)')<server.indexOf('String user=invites.auth'));
 assert(server.indexOf('NascaSecurity.secureSocket(this,s')<server.indexOf('shortcutAsset(path,out,head)'));
 console.log('PASS: home screen icon metadata, manifest and restricted branding routes');
 
@@ -40,3 +40,11 @@ for(const key of ['REQUEST_INSTALL_PACKAGES','NascaUpdater$ApkProvider','NascaUp
 const updater=fs.readFileSync('source/app/src/main/java/jp/familyalbum/nas/NascaUpdater.java','utf8');
 assert(updater.includes('PIN.equals(signer(p))')&&updater.includes('r.sha.equals(hex(digest.digest()))')&&updater.includes('ACTION_INSTALL_PACKAGE'));
 console.log('PASS: updater permissions, pinned signature, checksum and installer contracts (static only)');
+
+const join=fs.readFileSync('source/app/src/main/assets/join.html','utf8');new vm.Script(join.match(/<script>([\s\S]*?)<\/script>/)[1]);
+assert(join.includes("history.replaceState")&&join.includes("X-Nasca-Request"));
+assert(server.indexOf("NascaSecurity.secureSocket")<server.indexOf("joinRequest(peer"));
+assert(server.includes("HttpOnly; SameSite=Strict")&&server.includes("invites.auth(cookie,peer)"));
+assert(server.includes("NascaIndex.Snapshot")&&server.includes("db.remember(m)")&&server.includes("db.replace(roots"));
+assert(html.includes("function videoError")&&html.includes("元の動画を保存"));
+console.log('PASS: invite page syntax, VPN-only registration route, durable index and original-video fallback (static contracts)');
